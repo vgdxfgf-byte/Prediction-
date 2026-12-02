@@ -23,6 +23,14 @@ import {
   fetchLiveCricketMatches,
   fetchLiveCricketMatchDetail
 } from './server/cricketLiveService.ts';
+import {
+  verifyFirebaseAdminIdToken,
+  sanitizeNtfyTopic,
+  sanitizeTelegramBotToken,
+  sanitizeTelegramChatId,
+  getEffectivePushChannels,
+  dispatchAdminPhonePush
+} from './server/adminPushService.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -66,7 +74,11 @@ function loadOrInitDb(): DatabaseState {
         withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
         coinLogs: Array.isArray(parsed.coinLogs) ? parsed.coinLogs : [],
         paymentGateway: parsed.paymentGateway || fallback.paymentGateway,
-        whatsappSupport: parsed.whatsappSupport || fallback.whatsappSupport
+        whatsappSupport: parsed.whatsappSupport || fallback.whatsappSupport,
+        adminNotifications: {
+          ...fallback.adminNotifications,
+          ...(parsed.adminNotifications || {})
+        }
       };
     } catch (err) {
       console.error('Failed to read existing db.json, creating fresh store:', err);
@@ -187,6 +199,20 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
     return;
   }
   req.auth = payload;
+  next();
+}
+
+async function requireFirebaseAdmin(req: Request, res: Response, next: NextFunction) {
+  const token = extractToken(req);
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Administrator Firebase sign-in required' });
+    return;
+  }
+  const verified = await verifyFirebaseAdminIdToken(token);
+  if (!verified) {
+    res.status(403).json({ success: false, error: 'Invalid or unauthorized administrator token' });
+    return;
+  }
   next();
 }
 
@@ -1290,6 +1316,238 @@ async function startServer() {
 
     await persistDb();
     res.json({ success: true, state: getAdminStatePayload() });
+  });
+
+  // --- Admin Phone Push Notification Endpoints (ID Chat Alerts) ---
+
+  const idChatNotifyRateLimit = new Map<string, number[]>();
+
+  function isNotifyRateLimited(key: string, maxRequests: number, windowMs: number): boolean {
+    const now = Date.now();
+    const recent = (idChatNotifyRateLimit.get(key) || []).filter(ts => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      idChatNotifyRateLimit.set(key, recent);
+      return true;
+    }
+    recent.push(now);
+    idChatNotifyRateLimit.set(key, recent);
+    if (idChatNotifyRateLimit.size > 1000) {
+      for (const [k, list] of idChatNotifyRateLimit.entries()) {
+        const fresh = list.filter(ts => now - ts < windowMs);
+        if (fresh.length === 0) idChatNotifyRateLimit.delete(k);
+      }
+    }
+    return false;
+  }
+
+  function resolveAdminClickUrl(req: Request, chatId?: string): string | undefined {
+    const appUrlEnv = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    const proto =
+      (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() ||
+      req.protocol ||
+      'https';
+    const host =
+      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+      req.get('host') ||
+      '';
+    const base =
+      /^https?:\/\//.test(appUrlEnv)
+        ? appUrlEnv
+        : host && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)
+          ? `${proto}://${host}`
+          : '';
+    if (!base) return undefined;
+    const chatParam = chatId ? `&chatId=${encodeURIComponent(chatId)}` : '';
+    return `${base}/?tab=id_chats${chatParam}#admin`;
+  }
+
+  app.get('/api/admin/notification-config', requireFirebaseAdmin, (_req, res) => {
+    const effective = getEffectivePushChannels(db.adminNotifications);
+    res.json({
+      success: true,
+      config: {
+        enabled: db.adminNotifications.enabled,
+        browserEnabled: db.adminNotifications.browserEnabled,
+        soundEnabled: db.adminNotifications.soundEnabled,
+        ntfyEnabled: db.adminNotifications.ntfyEnabled,
+        ntfyTopic: db.adminNotifications.ntfyTopic,
+        telegramEnabled: db.adminNotifications.telegramEnabled,
+        telegramChatId: db.adminNotifications.telegramChatId,
+        updatedAt: db.adminNotifications.updatedAt
+      },
+      hasTelegramToken: Boolean(db.adminNotifications.telegramBotToken || effective.envTelegramConfigured),
+      envNtfyConfigured: effective.envNtfyConfigured,
+      envTelegramConfigured: effective.envTelegramConfigured
+    });
+  });
+
+  app.put('/api/admin/notification-config', requireFirebaseAdmin, async (req, res) => {
+    const body = req.body || {};
+    const enabled = body.enabled !== false;
+    const browserEnabled = body.browserEnabled !== false;
+    const soundEnabled = body.soundEnabled !== false;
+    const ntfyEnabled = Boolean(body.ntfyEnabled);
+    const telegramEnabled = Boolean(body.telegramEnabled);
+
+    const rawNtfyTopic = typeof body.ntfyTopic === 'string' ? body.ntfyTopic.trim() : '';
+    const ntfyTopic = sanitizeNtfyTopic(rawNtfyTopic);
+    if (rawNtfyTopic && !ntfyTopic) {
+      res.status(400).json({
+        success: false,
+        error: 'ntfy topic must be 6–64 characters using only letters, numbers, hyphens, or underscores'
+      });
+      return;
+    }
+
+    const rawTgChatId = typeof body.telegramChatId === 'string' ? body.telegramChatId.trim() : '';
+    const telegramChatId = sanitizeTelegramChatId(rawTgChatId);
+    if (rawTgChatId && !telegramChatId) {
+      res.status(400).json({
+        success: false,
+        error: 'Telegram Chat ID must be a valid numeric ID (e.g. 123456789)'
+      });
+      return;
+    }
+
+    let nextTelegramBotToken = db.adminNotifications.telegramBotToken || '';
+    if (typeof body.telegramBotToken === 'string') {
+      const trimmedToken = body.telegramBotToken.trim();
+      if (trimmedToken === '__CLEAR__') {
+        nextTelegramBotToken = '';
+      } else if (trimmedToken.length > 0) {
+        const sanitized = sanitizeTelegramBotToken(trimmedToken);
+        if (!sanitized) {
+          res.status(400).json({
+            success: false,
+            error: 'Telegram Bot Token format looks invalid (expected format: 123456789:AA...)'
+          });
+          return;
+        }
+        nextTelegramBotToken = sanitized;
+      }
+    }
+
+    db.adminNotifications = {
+      enabled,
+      browserEnabled,
+      soundEnabled,
+      ntfyEnabled,
+      ntfyTopic,
+      telegramEnabled,
+      telegramChatId,
+      telegramBotToken: nextTelegramBotToken,
+      updatedAt: new Date().toISOString()
+    };
+
+    await persistDb();
+    const effective = getEffectivePushChannels(db.adminNotifications);
+    res.json({
+      success: true,
+      hasTelegramToken: Boolean(db.adminNotifications.telegramBotToken || effective.envTelegramConfigured)
+    });
+  });
+
+  app.post('/api/admin/notification-test', requireFirebaseAdmin, async (req, res) => {
+    const body = req.body || {};
+    const testConfig = {
+      ...db.adminNotifications,
+      enabled: true,
+      ntfyEnabled: body.ntfyEnabled !== undefined ? Boolean(body.ntfyEnabled) : db.adminNotifications.ntfyEnabled,
+      ntfyTopic:
+        typeof body.ntfyTopic === 'string' && body.ntfyTopic.trim()
+          ? sanitizeNtfyTopic(body.ntfyTopic)
+          : db.adminNotifications.ntfyTopic,
+      telegramEnabled:
+        body.telegramEnabled !== undefined ? Boolean(body.telegramEnabled) : db.adminNotifications.telegramEnabled,
+      telegramChatId:
+        typeof body.telegramChatId === 'string' && body.telegramChatId.trim()
+          ? sanitizeTelegramChatId(body.telegramChatId)
+          : db.adminNotifications.telegramChatId,
+      telegramBotToken:
+        typeof body.telegramBotToken === 'string' && body.telegramBotToken.trim()
+          ? sanitizeTelegramBotToken(body.telegramBotToken)
+          : db.adminNotifications.telegramBotToken
+    };
+
+    const effective = getEffectivePushChannels(testConfig);
+    if (!effective.ntfyTopic && !(effective.telegramBotToken && effective.telegramChatId)) {
+      res.status(400).json({
+        success: false,
+        error: 'Enable ntfy Phone Push (with a topic) or Telegram Bot Push first to test lock-screen delivery.'
+      });
+      return;
+    }
+
+    const result = await dispatchAdminPhonePush({
+      config: testConfig,
+      title: 'ApexPredict Test Phone Alert',
+      body: 'Phone notifications are connected! You will get an instant alert whenever a user messages you in ID Chat.',
+      clickUrl: resolveAdminClickUrl(req),
+      tags: 'white_check_mark,bell'
+    });
+
+    res.json({
+      success: result.deliveredChannels.length > 0,
+      deliveredChannels: result.deliveredChannels,
+      errors: result.errors,
+      error:
+        result.deliveredChannels.length === 0
+          ? result.errors[0] || 'Push delivery failed'
+          : undefined
+    });
+  });
+
+  app.post('/api/notify/id-chat', async (req, res) => {
+    const body = req.body || {};
+    const chatId = typeof body.chatId === 'string' ? body.chatId.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{20,128}$/.test(chatId)) {
+      res.status(400).json({ success: false, error: 'Invalid chat session ID' });
+      return;
+    }
+
+    const clientIp =
+      ((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown')
+        .split(',')[0]
+        .trim();
+
+    if (isNotifyRateLimited(`ip:${clientIp}`, 15, 60_000) || isNotifyRateLimited(`chat:${chatId}`, 8, 60_000)) {
+      res.status(429).json({ success: false, error: 'Notification rate limit reached' });
+      return;
+    }
+
+    const senderName =
+      typeof body.senderName === 'string' && body.senderName.trim()
+        ? body.senderName.trim().slice(0, 80)
+        : 'User';
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 64) : '';
+    const requestedUsername =
+      typeof body.requestedUsername === 'string' ? body.requestedUsername.trim().slice(0, 64) : '';
+    const contactInfo =
+      typeof body.contactInfo === 'string' ? body.contactInfo.trim().slice(0, 80) : '';
+    const rawMsg = typeof body.messageText === 'string' ? body.messageText.trim().slice(0, 400) : '';
+    const hasPhoto = Boolean(body.hasPhoto);
+    const displayText = rawMsg || (hasPhoto ? '[Photo attached]' : 'Sent a new message');
+
+    const title = username
+      ? `ID Chat: ${senderName} (@${username})`
+      : `New ID Chat: ${senderName}`;
+
+    const detailLines: string[] = [displayText];
+    if (requestedUsername) detailLines.push(`Requested ID: @${requestedUsername}`);
+    if (contactInfo) detailLines.push(`Contact: ${contactInfo}`);
+
+    const result = await dispatchAdminPhonePush({
+      config: db.adminNotifications,
+      title,
+      body: detailLines.join('\n'),
+      clickUrl: resolveAdminClickUrl(req, chatId),
+      tags: 'speech_balloon,bell'
+    });
+
+    res.json({
+      success: true,
+      delivered: result.deliveredChannels.length > 0
+    });
   });
 
   // --- Live Cricket Match Endpoints ---

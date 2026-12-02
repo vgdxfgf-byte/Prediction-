@@ -32,6 +32,7 @@ import {
   fsUpdateUser,
   fsUpdateUserPaymentGateway,
   fsUpdateWhatsAppSupport,
+  fsUpdateAdminNotifications,
   fsAdminSendIdChatReply,
   fsAdminUpdateIdChatStatus,
   fsAdminDeleteIdChat,
@@ -55,6 +56,11 @@ import {
 } from '../services/cricketLiveClient';
 import { isMarketBettingOpen } from '../utils/marketTiming';
 import {
+  registerAdminNotificationSW,
+  syncAdminNotificationConfigToServer,
+  triggerLocalAdminChatAlert
+} from '../utils/adminNotifications';
+import {
   User,
   Prediction,
   Bet,
@@ -70,6 +76,8 @@ import {
   PredictionStatus,
   PaymentGatewayConfig,
   WhatsAppSupportConfig,
+  AdminNotificationConfig,
+  IncomingChatAlert,
   IdChatThread,
   IdChatStatus
 } from '../types';
@@ -87,6 +95,17 @@ const DEFAULT_WHATSAPP_SUPPORT: WhatsAppSupportConfig = {
   phoneNumber: '',
   buttonLabel: 'WhatsApp Support',
   defaultMessage: 'Hello Admin, I need assistance with my ApexPredict account.',
+  updatedAt: ''
+};
+
+const DEFAULT_ADMIN_NOTIFICATIONS: AdminNotificationConfig = {
+  enabled: true,
+  browserEnabled: true,
+  soundEnabled: true,
+  ntfyEnabled: false,
+  ntfyTopic: '',
+  telegramEnabled: false,
+  telegramChatId: '',
   updatedAt: ''
 };
 
@@ -270,6 +289,12 @@ interface AppContextType {
   getEffectivePaymentGateway: (userId?: string) => PaymentGatewayConfig;
   whatsappSupport: WhatsAppSupportConfig;
   updateWhatsAppSupport: (config: Omit<WhatsAppSupportConfig, 'updatedAt'>) => Promise<ActionResult>;
+  adminNotifications: AdminNotificationConfig;
+  updateAdminNotifications: (
+    config: Omit<AdminNotificationConfig, 'updatedAt'> & { telegramBotToken?: string }
+  ) => Promise<ActionResult & { hasTelegramToken?: boolean }>;
+  incomingChatAlert: IncomingChatAlert | null;
+  dismissIncomingChatAlert: () => void;
 
   // Admin Actions - New ID Live Chats
   idChats: IdChatThread[];
@@ -277,6 +302,7 @@ interface AppContextType {
     chatId: string;
     text: string;
     imageUrl?: string;
+    issuedUserId?: string;
     issuedUsername?: string;
     issuedPassword?: string;
     nextStatus?: IdChatStatus;
@@ -350,7 +376,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [idChats, setIdChats] = useState<IdChatThread[]>([]);
   const [paymentGateway, setPaymentGateway] = useState<PaymentGatewayConfig>(DEFAULT_PAYMENT_GATEWAY);
   const [whatsappSupport, setWhatsappSupport] = useState<WhatsAppSupportConfig>(DEFAULT_WHATSAPP_SUPPORT);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotificationConfig>(DEFAULT_ADMIN_NOTIFICATIONS);
+  const [incomingChatAlert, setIncomingChatAlert] = useState<IncomingChatAlert | null>(null);
   const [portalDataError, setPortalDataError] = useState<string | null>(null);
+  const prevIdChatsRef = useRef<Map<string, { updatedAt: string; lastMessage: string; unreadByAdmin: boolean }> | null>(null);
+  const adminNotifConfigRef = useRef<AdminNotificationConfig>(DEFAULT_ADMIN_NOTIFICATIONS);
+
+  useEffect(() => {
+    adminNotifConfigRef.current = adminNotifications;
+  }, [adminNotifications]);
 
   // Bet Builder state
   const [builderSelections, setBuilderSelections] = useState<BuilderSelection[]>([]);
@@ -574,6 +608,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: 'active',
           createdAt: new Date().toISOString()
         });
+        void registerAdminNotificationSW();
+        prevIdChatsRef.current = null;
         portalUnsub = subscribeAdminPortalData({
           onUsers: u => setUsers(u),
           onBets: b => setBets(b),
@@ -582,7 +618,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           onDeposits: d => setDeposits(d),
           onWithdrawals: w => setWithdrawals(w),
           onCoinLogs: l => setCoinLogs(l),
-          onIdChats: c => setIdChats(c),
+          onIdChats: chats => {
+            setIdChats(chats);
+            const prevMap = prevIdChatsRef.current;
+            const nextMap = new Map<string, { updatedAt: string; lastMessage: string; unreadByAdmin: boolean }>();
+            for (const c of chats) {
+              nextMap.set(c.id, {
+                updatedAt: c.updatedAt,
+                lastMessage: c.lastMessage,
+                unreadByAdmin: c.unreadByAdmin
+              });
+            }
+            if (prevMap === null) {
+              prevIdChatsRef.current = nextMap;
+              return;
+            }
+            prevIdChatsRef.current = nextMap;
+
+            const cfg = adminNotifConfigRef.current;
+            if (!cfg.enabled) return;
+
+            for (const chat of chats) {
+              if (!chat.unreadByAdmin) continue;
+              const prev = prevMap.get(chat.id);
+              const isNewUnread = !prev;
+              const isUpdatedUnread =
+                Boolean(prev) &&
+                (prev!.updatedAt !== chat.updatedAt ||
+                  prev!.lastMessage !== chat.lastMessage ||
+                  !prev!.unreadByAdmin);
+              if (isNewUnread || isUpdatedUnread) {
+                const senderLabel = chat.username
+                  ? `${chat.visitorName} (@${chat.username})`
+                  : chat.visitorName;
+                setIncomingChatAlert({
+                  id: `${chat.id}_${chat.updatedAt}`,
+                  chatId: chat.id,
+                  senderName: chat.visitorName,
+                  username: chat.username,
+                  messageText: chat.lastMessage || 'Sent a new message',
+                  receivedAt: new Date().toISOString()
+                });
+                void triggerLocalAdminChatAlert({
+                  chatId: chat.id,
+                  senderName: senderLabel,
+                  messageText: chat.lastMessage || 'Sent a new message',
+                  browserEnabled: cfg.browserEnabled,
+                  soundEnabled: cfg.soundEnabled
+                });
+                break;
+              }
+            }
+          },
+          onAdminNotifications: cfg => {
+            setAdminNotifications(prev => (JSON.stringify(prev) === JSON.stringify(cfg) ? prev : cfg));
+            void syncAdminNotificationConfigToServer({
+              enabled: cfg.enabled,
+              browserEnabled: cfg.browserEnabled,
+              soundEnabled: cfg.soundEnabled,
+              ntfyEnabled: cfg.ntfyEnabled,
+              ntfyTopic: cfg.ntfyTopic,
+              telegramEnabled: cfg.telegramEnabled,
+              telegramChatId: cfg.telegramChatId
+            });
+          },
           onPaymentGateway: cfg =>
             setPaymentGateway(prev => (JSON.stringify(prev) === JSON.stringify(cfg) ? prev : cfg))
         });
@@ -1161,10 +1260,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateAdminNotifications = async (
+    config: Omit<AdminNotificationConfig, 'updatedAt'> & { telegramBotToken?: string }
+  ): Promise<ActionResult & { hasTelegramToken?: boolean }> => {
+    try {
+      const { telegramBotToken, ...firestoreCfg } = config;
+      const fsRes = await fsUpdateAdminNotifications(firestoreCfg);
+      if (!fsRes.success) return fsRes;
+      const srvRes = await syncAdminNotificationConfigToServer({
+        ...firestoreCfg,
+        telegramBotToken
+      });
+      if (!srvRes.success) {
+        return { success: false, error: srvRes.error || 'Saved to database, but push server sync failed' };
+      }
+      return { success: true, hasTelegramToken: srvRes.hasTelegramToken };
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Failed to save phone notification settings'
+      };
+    }
+  };
+
+  const dismissIncomingChatAlert = useCallback(() => {
+    setIncomingChatAlert(null);
+  }, []);
+
   const sendAdminIdChatReply = async (params: {
     chatId: string;
     text: string;
     imageUrl?: string;
+    issuedUserId?: string;
     issuedUsername?: string;
     issuedPassword?: string;
     nextStatus?: IdChatStatus;
@@ -1175,6 +1302,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminName: adminUser?.fullName || adminUser?.username || 'Admin',
         text: params.text,
         imageUrl: params.imageUrl,
+        issuedUserId: params.issuedUserId,
         issuedUsername: params.issuedUsername,
         issuedPassword: params.issuedPassword,
         nextStatus: params.nextStatus
@@ -1284,6 +1412,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getEffectivePaymentGateway,
         whatsappSupport,
         updateWhatsAppSupport,
+        adminNotifications,
+        updateAdminNotifications,
+        incomingChatAlert,
+        dismissIncomingChatAlert,
         idChats,
         sendAdminIdChatReply,
         updateIdChatStatus,

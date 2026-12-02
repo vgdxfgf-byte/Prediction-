@@ -44,6 +44,7 @@ import type {
   CoinAdjustmentLog,
   PaymentGatewayConfig,
   WhatsAppSupportConfig,
+  AdminNotificationConfig,
   PredictionStatus,
   IdChatThread,
   IdChatMessage,
@@ -386,6 +387,7 @@ function mapIdChatDoc(id: string, data: Record<string, unknown>): IdChatThread {
   return {
     id: String(data.id || id),
     userId: data.userId ? String(data.userId) : undefined,
+    ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
     username: data.username ? String(data.username) : undefined,
     visitorName: String(data.visitorName || 'Guest'),
     contactInfo: data.contactInfo ? String(data.contactInfo) : undefined,
@@ -394,6 +396,7 @@ function mapIdChatDoc(id: string, data: Record<string, unknown>): IdChatThread {
     lastMessage: String(data.lastMessage || ''),
     unreadByAdmin: Boolean(data.unreadByAdmin),
     unreadByUser: Boolean(data.unreadByUser),
+    hiddenByAdmin: Boolean(data.hiddenByAdmin),
     issuedUsername: data.issuedUsername ? String(data.issuedUsername) : undefined,
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt)
@@ -1629,6 +1632,7 @@ export function subscribeAdminPortalData(handlers: {
   onCoinLogs: (logs: CoinAdjustmentLog[]) => void;
   onPaymentGateway: (cfg: PaymentGatewayConfig) => void;
   onIdChats?: (chats: IdChatThread[]) => void;
+  onAdminNotifications?: (cfg: AdminNotificationConfig) => void;
 }): Unsubscribe {
   const unsubs: Unsubscribe[] = [];
 
@@ -1724,7 +1728,10 @@ export function subscribeAdminPortalData(handlers: {
         collection(db, 'id_chats'),
         snap => {
           handlers.onIdChats?.(
-            snap.docs.map(d => mapIdChatDoc(d.id, d.data())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            snap.docs
+              .map(d => mapIdChatDoc(d.id, d.data()))
+              .filter(c => !c.hiddenByAdmin)
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
           );
         },
         error => handleFirestoreError(error, OperationType.LIST, 'id_chats')
@@ -1750,6 +1757,30 @@ export function subscribeAdminPortalData(handlers: {
       error => handleFirestoreError(error, OperationType.GET, 'settings/paymentGateway')
     )
   );
+
+  if (handlers.onAdminNotifications) {
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'settings', 'adminNotifications'),
+        snap => {
+          if (snap.exists()) {
+            const d = snap.data();
+            handlers.onAdminNotifications?.({
+              enabled: d.enabled !== false,
+              browserEnabled: d.browserEnabled !== false,
+              soundEnabled: d.soundEnabled !== false,
+              ntfyEnabled: Boolean(d.ntfyEnabled),
+              ntfyTopic: typeof d.ntfyTopic === 'string' ? d.ntfyTopic : '',
+              telegramEnabled: Boolean(d.telegramEnabled),
+              telegramChatId: typeof d.telegramChatId === 'string' ? d.telegramChatId : '',
+              updatedAt: toIso(d.updatedAt)
+            });
+          }
+        },
+        error => handleFirestoreError(error, OperationType.GET, 'settings/adminNotifications')
+      )
+    );
+  }
 
   return () => {
     unsubs.forEach(u => u());
@@ -3334,6 +3365,40 @@ export async function fsUpdateWhatsAppSupport(
   }
 }
 
+export async function fsUpdateAdminNotifications(
+  config: Omit<AdminNotificationConfig, 'updatedAt'>
+): Promise<{ success: boolean; error?: string }> {
+  const cleanTopic = (config.ntfyTopic || '').trim().slice(0, 64);
+  if (cleanTopic && !/^[a-zA-Z0-9_-]{6,64}$/.test(cleanTopic)) {
+    return {
+      success: false,
+      error: 'ntfy topic must be 6–64 characters using only letters, numbers, hyphens, or underscores'
+    };
+  }
+  const cleanChatId = (config.telegramChatId || '').trim().slice(0, 20);
+  if (cleanChatId && !/^-?[0-9]{5,20}$/.test(cleanChatId)) {
+    return {
+      success: false,
+      error: 'Telegram Chat ID must be a valid numeric ID (e.g. 123456789)'
+    };
+  }
+  try {
+    await setDoc(doc(db, 'settings', 'adminNotifications'), {
+      enabled: Boolean(config.enabled),
+      browserEnabled: Boolean(config.browserEnabled),
+      soundEnabled: Boolean(config.soundEnabled),
+      ntfyEnabled: Boolean(config.ntfyEnabled),
+      ntfyTopic: cleanTopic,
+      telegramEnabled: Boolean(config.telegramEnabled),
+      telegramChatId: cleanChatId,
+      updatedAt: serverTimestamp()
+    });
+    return { success: true };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'settings/adminNotifications');
+  }
+}
+
 // --- New ID Live Chat Helpers ---
 
 export function generateSecureChatId(): string {
@@ -3356,6 +3421,31 @@ export function generateSecureChatId(): string {
 export function getUserSupportChatId(userId: string): string {
   const base = `chat_user_${sanitizeId(userId)}`;
   return base.length >= 24 ? base : `${base}_apxsupport`.slice(0, 128);
+}
+
+export function extractIssuedChatIdFromNotes(notes?: string): string | null {
+  if (!notes) return null;
+  const match = notes.match(/Issued via Live ID Chat \(([a-zA-Z0-9_-]{20,128})\)/);
+  return match ? match[1] : null;
+}
+
+export function subscribeUserOwnedIdChats(
+  ownerUid: string,
+  onThreads: (threads: IdChatThread[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'id_chats'), where('ownerUid', '==', ownerUid));
+  return onSnapshot(
+    q,
+    snap => {
+      const threads = snap.docs
+        .map(d => mapIdChatDoc(d.id, d.data()))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      onThreads(threads);
+    },
+    () => {
+      // Non-critical fallback: primary & local chat subscriptions remain active
+    }
+  );
 }
 
 export function subscribeIdChatThread(
@@ -3427,6 +3517,8 @@ export async function fsSendVisitorIdChatMessage(params: {
     handleFirestoreError(err, OperationType.GET, `id_chats/${cleanChatId}`);
   }
 
+  const currentUid = auth.currentUser?.uid;
+
   if (!existingSnap.exists()) {
     try {
       const threadPayload: Record<string, unknown> = {
@@ -3438,11 +3530,15 @@ export async function fsSendVisitorIdChatMessage(params: {
         lastMessage: trimmedText.slice(0, 500),
         unreadByAdmin: true,
         unreadByUser: false,
+        hiddenByAdmin: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       };
       if (params.userId) {
         threadPayload.userId = sanitizeId(params.userId);
+      }
+      if (params.userId && currentUid) {
+        threadPayload.ownerUid = currentUid;
       }
       if (params.username) {
         threadPayload.username = normalizeUsername(params.username).slice(0, 64);
@@ -3453,12 +3549,18 @@ export async function fsSendVisitorIdChatMessage(params: {
     }
   } else {
     try {
-      await updateDoc(threadRef, {
+      const existingData = existingSnap.data();
+      const updatePayload: Record<string, unknown> = {
         lastMessage: trimmedText.slice(0, 500),
         unreadByAdmin: true,
         unreadByUser: false,
+        hiddenByAdmin: false,
         updatedAt: serverTimestamp()
-      });
+      };
+      if (params.userId && currentUid && !existingData?.ownerUid) {
+        updatePayload.ownerUid = currentUid;
+      }
+      await updateDoc(threadRef, updatePayload);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `id_chats/${cleanChatId}`);
     }
@@ -3509,6 +3611,7 @@ export async function fsAdminSendIdChatReply(params: {
   adminName: string;
   text: string;
   imageUrl?: string;
+  issuedUserId?: string;
   issuedUsername?: string;
   issuedPassword?: string;
   nextStatus?: IdChatStatus;
@@ -3552,14 +3655,19 @@ export async function fsAdminSendIdChatReply(params: {
     lastMessage: trimmedText.slice(0, 500),
     unreadByAdmin: false,
     unreadByUser: true,
+    hiddenByAdmin: false,
     updatedAt: serverTimestamp()
   };
   if (params.nextStatus) {
     threadUpdates.status = params.nextStatus;
   }
+  if (params.issuedUserId) {
+    threadUpdates.userId = sanitizeId(params.issuedUserId);
+  }
   if (params.issuedUsername) {
     threadUpdates.status = 'issued';
     threadUpdates.issuedUsername = params.issuedUsername.trim().slice(0, 64);
+    threadUpdates.username = normalizeUsername(params.issuedUsername).slice(0, 64);
   }
 
   try {
@@ -3593,28 +3701,15 @@ export async function fsAdminDeleteIdChat(
   if (!cleanChatId) return { success: false, error: 'Invalid chat ID' };
 
   try {
-    const msgsSnap = await getDocs(collection(db, 'id_chats', cleanChatId, 'messages'));
-    const docsToDelete = msgsSnap.docs;
-
-    for (let i = 0; i < docsToDelete.length; i += 400) {
-      const batch = writeBatch(db);
-      const chunk = docsToDelete.slice(i, i + 400);
-      chunk.forEach(d => batch.delete(d.ref));
-      if (i + 400 >= docsToDelete.length) {
-        batch.delete(doc(db, 'id_chats', cleanChatId));
-      }
-      await batch.commit();
-    }
-
-    if (docsToDelete.length === 0) {
-      const batch = writeBatch(db);
-      batch.delete(doc(db, 'id_chats', cleanChatId));
-      await batch.commit();
-    }
-
+    // Soft-hide from Admin inbox ONLY so the user's full chat history is never deleted
+    await updateDoc(doc(db, 'id_chats', cleanChatId), {
+      hiddenByAdmin: true,
+      unreadByAdmin: false,
+      updatedAt: serverTimestamp()
+    });
     return { success: true };
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `id_chats/${cleanChatId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `id_chats/${cleanChatId}`);
   }
 }
 

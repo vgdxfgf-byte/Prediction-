@@ -24,6 +24,26 @@ export interface WhatsAppSupportConfig {
   updatedAt: string;
 }
 
+export interface AdminNotificationConfig {
+  enabled: boolean;
+  browserEnabled: boolean;
+  soundEnabled: boolean;
+  ntfyEnabled: boolean;
+  ntfyTopic: string;
+  telegramEnabled: boolean;
+  telegramChatId: string;
+  updatedAt: string;
+}
+
+export interface IncomingChatAlert {
+  id: string;
+  chatId: string;
+  senderName: string;
+  username?: string;
+  messageText: string;
+  receivedAt: string;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -291,6 +311,7 @@ export type IdChatStatus = 'open' | 'issued' | 'closed';
 export interface IdChatThread {
   id: string;
   userId?: string;
+  ownerUid?: string;
   username?: string;
   visitorName: string;
   contactInfo?: string;
@@ -299,6 +320,7 @@ export interface IdChatThread {
   lastMessage: string;
   unreadByAdmin: boolean;
   unreadByUser: boolean;
+  hiddenByAdmin?: boolean;
   issuedUsername?: string;
   createdAt: string;
   updatedAt: string;

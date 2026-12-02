@@ -9,7 +9,11 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/common/Header';
 import { BetSlipModal } from './components/common/BetSlipModal';
 import { BetBuilderBar } from './components/common/BetBuilderBar';
-import { getUserSupportChatId, subscribeIdChatThread } from './services/firestoreService';
+import {
+  getUserSupportChatId,
+  extractIssuedChatIdFromNotes,
+  subscribeIdChatThread
+} from './services/firestoreService';
 
 // User Portal Components
 import { UserLogin } from './components/user/UserLogin';
@@ -51,7 +55,9 @@ import {
   AlertTriangle,
   Wallet,
   Layers,
-  MessageSquareText
+  MessageSquareText,
+  BellRing,
+  X
 } from 'lucide-react';
 
 const MainAppContent: React.FC = () => {
@@ -66,12 +72,52 @@ const MainAppContent: React.FC = () => {
     withdrawals,
     idChats,
     predictions,
-    portalDataError
+    portalDataError,
+    incomingChatAlert,
+    dismissIncomingChatAlert
   } = useApp();
 
   // Navigation State — default to User Dashboard so users land on the rich home UI immediately
   const [userTab, setUserTab] = useState<string>('dashboard');
-  const [adminTab, setAdminTab] = useState<string>('dashboard');
+  const [adminTab, setAdminTab] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'id_chats') return 'id_chats';
+    }
+    return 'dashboard';
+  });
+  const [adminSelectedChatId, setAdminSelectedChatId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('chatId');
+    }
+    return null;
+  });
+
+  // Open specific ID chat when Admin taps a mobile/desktop notification
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'OPEN_ADMIN_ID_CHAT') {
+        setActivePortal('admin');
+        setAdminTab('id_chats');
+        if (typeof event.data.chatId === 'string' && event.data.chatId) {
+          setAdminSelectedChatId(event.data.chatId);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+  }, [setActivePortal]);
+
+  // Auto-dismiss incoming chat toast after 12 seconds
+  useEffect(() => {
+    if (!incomingChatAlert) return;
+    const timer = window.setTimeout(() => {
+      dismissIncomingChatAlert();
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [incomingChatAlert, dismissIncomingChatAlert]);
 
   // Bet Slip & Bet Builder Modal State
   const [betModalPrediction, setBetModalPrediction] = useState<Prediction | null>(null);
@@ -88,12 +134,23 @@ const MainAppContent: React.FC = () => {
       setHasUnreadUserChat(false);
       return;
     }
-    const chatId = getUserSupportChatId(currentUser.id);
-    const unsub = subscribeIdChatThread(chatId, thread => {
-      setHasUnreadUserChat(Boolean(thread?.unreadByUser));
-    });
-    return () => unsub();
-  }, [activePortal, currentUser?.id]);
+    const chatIds = Array.from(
+      new Set(
+        [
+          getUserSupportChatId(currentUser.id),
+          extractIssuedChatIdFromNotes(currentUser.notes)
+        ].filter((id): id is string => Boolean(id))
+      )
+    );
+    const unreadMap: Record<string, boolean> = {};
+    const unsubs = chatIds.map(chatId =>
+      subscribeIdChatThread(chatId, thread => {
+        unreadMap[chatId] = Boolean(thread?.unreadByUser);
+        setHasUnreadUserChat(Object.values(unreadMap).some(Boolean));
+      })
+    );
+    return () => unsubs.forEach(u => u());
+  }, [activePortal, currentUser?.id, currentUser?.notes]);
 
   // Quick Action triggers for Wallet
   const [walletInitialModal, setWalletInitialModal] = useState<'deposit' | 'withdraw' | null>(null);
@@ -309,7 +366,12 @@ const MainAppContent: React.FC = () => {
                   />
                 )}
 
-                {adminTab === 'id_chats' && <AdminIdChats />}
+                {adminTab === 'id_chats' && (
+                  <AdminIdChats
+                    initialSelectedChatId={adminSelectedChatId}
+                    onClearInitialSelectedChatId={() => setAdminSelectedChatId(null)}
+                  />
+                )}
 
                 {adminTab === 'gateway' && <AdminRequests key="gateway" initialTab="gateway" />}
 
@@ -337,6 +399,63 @@ const MainAppContent: React.FC = () => {
             </div>
           </div>
         </footer>
+
+        {/* Live Incoming ID Chat Alert Banner (visible across all Admin tabs) */}
+        <AnimatePresence>
+          {incomingChatAlert && (
+            <motion.div
+              key={incomingChatAlert.id}
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-50 rounded-2xl bg-[#0a141b] border border-[#14e071]/45 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] p-4 flex items-start gap-3"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#14e071]/15 border border-[#14e071]/40 flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4 text-[#14e071]" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-black text-white truncate">
+                    New ID Chat · {incomingChatAlert.senderName}
+                    {incomingChatAlert.username ? ` (@${incomingChatAlert.username})` : ''}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={dismissIncomingChatAlert}
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer shrink-0"
+                    aria-label="Dismiss alert"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-slate-300 line-clamp-2 mt-0.5">
+                  {incomingChatAlert.messageText}
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminSelectedChatId(incomingChatAlert.chatId);
+                      setAdminTab('id_chats');
+                      dismissIncomingChatAlert();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#14e071] hover:bg-[#19f07c] text-[#04130b] text-[11px] font-black transition cursor-pointer"
+                  >
+                    Open Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissIncomingChatAlert}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -514,7 +633,9 @@ const MainAppContent: React.FC = () => {
         loggedInUser={{
           id: currentUser.id,
           username: currentUser.username,
-          fullName: currentUser.fullName
+          fullName: currentUser.fullName,
+          notes: currentUser.notes,
+          ownerUid: currentUser.ownerUid
         }}
       />
 

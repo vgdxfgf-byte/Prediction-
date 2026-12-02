@@ -7,8 +7,13 @@ import type {
   WithdrawalRequest,
   CoinAdjustmentLog,
   PaymentGatewayConfig,
-  WhatsAppSupportConfig
+  WhatsAppSupportConfig,
+  AdminNotificationConfig
 } from '../src/types/index.ts';
+
+export interface ServerAdminNotificationConfig extends AdminNotificationConfig {
+  telegramBotToken: string;
+}
 
 export interface DatabaseState {
   sessionSecret: string;
@@ -21,6 +26,7 @@ export interface DatabaseState {
   coinLogs: CoinAdjustmentLog[];
   paymentGateway: PaymentGatewayConfig;
   whatsappSupport: WhatsAppSupportConfig;
+  adminNotifications: ServerAdminNotificationConfig;
 }
 
 export const INITIAL_ADMIN_USER: User = {
@@ -131,6 +137,17 @@ export function createInitialDatabaseState(sessionSecret: string): DatabaseState
       phoneNumber: '',
       buttonLabel: 'WhatsApp Support',
       defaultMessage: 'Hello Admin, I need assistance with my ApexPredict account.',
+      updatedAt: new Date(now).toISOString()
+    },
+    adminNotifications: {
+      enabled: true,
+      browserEnabled: true,
+      soundEnabled: true,
+      ntfyEnabled: false,
+      ntfyTopic: '',
+      telegramEnabled: false,
+      telegramChatId: '',
+      telegramBotToken: '',
       updatedAt: new Date(now).toISOString()
     }
   };

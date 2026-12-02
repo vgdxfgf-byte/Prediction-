@@ -78,6 +78,19 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAdminNotificationSetting(data) {
+      return data.keys().hasAll(['enabled', 'browserEnabled', 'soundEnabled', 'ntfyEnabled', 'ntfyTopic', 'telegramEnabled', 'telegramChatId', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'browserEnabled', 'soundEnabled', 'ntfyEnabled', 'ntfyTopic', 'telegramEnabled', 'telegramChatId', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.browserEnabled is bool &&
+        data.soundEnabled is bool &&
+        data.ntfyEnabled is bool &&
+        data.ntfyTopic is string && data.ntfyTopic.size() <= 64 && (data.ntfyTopic.size() == 0 || data.ntfyTopic.matches('^[a-zA-Z0-9_\\-]{6,64}$')) &&
+        data.telegramEnabled is bool &&
+        data.telegramChatId is string && data.telegramChatId.size() <= 20 && (data.telegramChatId.size() == 0 || data.telegramChatId.matches('^-?[0-9]{5,20}$')) &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidUser(data) {
       return data.keys().hasAll(['id', 'username', 'fullName', 'coins', 'status', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'username', 'fullName', 'coins', 'status', 'ownerUid', 'notes', 'lastLogin', 'customPaymentGateway', 'createdAt', 'updatedAt']) &&
@@ -298,10 +311,11 @@ service cloud.firestore {
 
     function isValidIdChat(data) {
       return data.keys().hasAll(['id', 'visitorName', 'status', 'lastMessage', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'userId', 'username', 'visitorName', 'contactInfo', 'requestedUsername', 'status', 'lastMessage', 'unreadByAdmin', 'unreadByUser', 'issuedUsername', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'ownerUid', 'username', 'visitorName', 'contactInfo', 'requestedUsername', 'status', 'lastMessage', 'unreadByAdmin', 'unreadByUser', 'hiddenByAdmin', 'issuedUsername', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         data.id.size() >= 20 &&
         isOptionalString(data, 'userId', 128) &&
+        isOptionalString(data, 'ownerUid', 128) &&
         isOptionalString(data, 'username', 64) &&
         data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 80 &&
         isOptionalString(data, 'contactInfo', 80) &&
@@ -310,6 +324,7 @@ service cloud.firestore {
         data.lastMessage is string && data.lastMessage.size() <= 500 &&
         data.unreadByAdmin is bool &&
         data.unreadByUser is bool &&
+        (!('hiddenByAdmin' in data) || data.hiddenByAdmin is bool) &&
         isOptionalString(data, 'issuedUsername', 64) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -345,10 +360,20 @@ service cloud.firestore {
     }
 
     match /settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'whatsappSupport' || isAuthenticatedAppUser() || isAdmin());
+      allow get: if isValidId(settingId) && (
+        isAdmin() ||
+        (settingId == 'whatsappSupport') ||
+        (settingId != 'adminNotifications' && isAuthenticatedAppUser())
+      );
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(settingId) && isValidSetting(incoming()) && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(settingId) && isValidSetting(incoming()) && incoming().updatedAt == request.time;
+      allow create: if isAdmin() && isValidId(settingId) && (
+        (settingId == 'adminNotifications' && isValidAdminNotificationSetting(incoming())) ||
+        (settingId != 'adminNotifications' && isValidSetting(incoming()))
+      ) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingId) && (
+        (settingId == 'adminNotifications' && isValidAdminNotificationSetting(incoming())) ||
+        (settingId != 'adminNotifications' && isValidSetting(incoming()))
+      ) && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);
     }
 
@@ -589,11 +614,13 @@ service cloud.firestore {
 
     match /id_chats/{chatId} {
       allow get: if isValidId(chatId) && (isAdmin() || chatId.size() >= 20);
-      allow list: if isAdmin();
+      allow list: if isAdmin() || (isAuthenticatedAppUser() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidId(chatId) && chatId.size() >= 20 && isValidIdChat(incoming()) &&
         incoming().id == chatId &&
         incoming().status == 'open' &&
         incoming().unreadByUser == false &&
+        (!('hiddenByAdmin' in incoming()) || incoming().hiddenByAdmin == false) &&
+        (!('ownerUid' in incoming()) || (isAuthenticatedAppUser() && incoming().ownerUid == request.auth.uid)) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(chatId) && isValidIdChat(incoming()) &&
@@ -604,7 +631,9 @@ service cloud.firestore {
           (chatId.size() >= 20 &&
             incoming().status == existing().status &&
             incoming().visitorName == existing().visitorName &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'unreadByAdmin', 'unreadByUser', 'updatedAt']))
+            (!('hiddenByAdmin' in incoming()) || incoming().hiddenByAdmin == false) &&
+            (!('ownerUid' in incoming()) || (isAuthenticatedAppUser() && incoming().ownerUid == request.auth.uid && (!('ownerUid' in existing()) || existing().ownerUid == request.auth.uid))) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'unreadByAdmin', 'unreadByUser', 'hiddenByAdmin', 'ownerUid', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(chatId);
 

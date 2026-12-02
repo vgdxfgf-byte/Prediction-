@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -8,7 +8,6 @@ import {
   Copy,
   Check,
   ShieldCheck,
-  RotateCcw,
   User as UserIcon,
   Phone,
   Sparkles,
@@ -19,12 +18,16 @@ import {
 import {
   generateSecureChatId,
   getUserSupportChatId,
+  extractIssuedChatIdFromNotes,
+  subscribeUserOwnedIdChats,
   subscribeIdChatThread,
   subscribeIdChatMessages,
   fsSendVisitorIdChatMessage,
   fsMarkIdChatRead
 } from '../../services/firestoreService';
+import { auth } from '../../firebase';
 import { compressChatImage } from '../../utils/imageCompression';
+import { notifyAdminOfNewIdChat } from '../../utils/adminNotifications';
 import type { IdChatThread, IdChatMessage } from '../../types';
 
 export const ID_CHAT_STORAGE_KEY = 'apex_id_chat_session_v1';
@@ -63,6 +66,8 @@ interface LoggedInChatUser {
   id: string;
   username: string;
   fullName: string;
+  notes?: string;
+  ownerUid?: string;
 }
 
 interface NewIdChatModalProps {
@@ -71,6 +76,18 @@ interface NewIdChatModalProps {
   defaultVisitorName?: string;
   loggedInUser?: LoggedInChatUser | null;
   onApplyCredentials?: (username: string, password: string) => void;
+}
+
+function formatMessageDateLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((today - target) / (24 * 60 * 60 * 1000));
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
@@ -95,9 +112,10 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
     ? getUserSupportChatId(loggedInUser.id)
     : guestSession.chatId;
 
-  const [thread, setThread] = useState<IdChatThread | null>(null);
-  const [isThreadCommitted, setIsThreadCommitted] = useState(false);
-  const [messages, setMessages] = useState<IdChatMessage[]>([]);
+  const [ownedThreads, setOwnedThreads] = useState<IdChatThread[]>([]);
+  const [threadsById, setThreadsById] = useState<Record<string, IdChatThread | null>>({});
+  const [committedIds, setCommittedIds] = useState<Record<string, boolean>>({});
+  const [messagesByChatId, setMessagesByChatId] = useState<Record<string, IdChatMessage[]>>({});
 
   // Initial intake form state (for pre-login visitors)
   const [visitorName, setVisitorName] = useState(
@@ -121,39 +139,132 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Subscribe to active chat thread metadata whenever modal is open
+  // Discover all Firestore threads linked to this signed-in user's ownerUid
+  const resolvedOwnerUid = loggedInUser ? (loggedInUser.ownerUid || auth.currentUser?.uid || '') : '';
   useEffect(() => {
-    if (!isOpen) return;
-    setThread(null);
-    setIsThreadCommitted(false);
-    setMessages([]);
-    const unsub = subscribeIdChatThread(activeChatId, (nextThread, meta) => {
-      setThread(nextThread);
-      if (!nextThread) {
-        setIsThreadCommitted(false);
-        return;
-      }
-      if (!meta?.hasPendingWrites) {
-        setIsThreadCommitted(true);
-      }
-      if (nextThread.unreadByUser && !meta?.hasPendingWrites) {
-        void fsMarkIdChatRead(activeChatId, 'user');
-      }
-    });
-    return () => unsub();
-  }, [isOpen, activeChatId]);
-
-  // Subscribe to messages only after the thread is confirmed on the server
-  useEffect(() => {
-    if (!isOpen || !thread || !isThreadCommitted) {
-      if (!thread) setMessages([]);
+    if (!isOpen || !loggedInUser || !resolvedOwnerUid) {
+      setOwnedThreads([]);
       return;
     }
-    const unsub = subscribeIdChatMessages(activeChatId, list => {
-      setMessages(list);
+    const unsub = subscribeUserOwnedIdChats(resolvedOwnerUid, list => {
+      setOwnedThreads(list);
     });
     return () => unsub();
-  }, [isOpen, thread?.id, isThreadCommitted, activeChatId]);
+  }, [isOpen, loggedInUser?.id, resolvedOwnerUid]);
+
+  // Combine all candidate chat IDs belonging to this user so NO past Admin chat is ever lost
+  const candidateChatIds = useMemo(() => {
+    const ids = new Set<string>();
+    ids.add(activeChatId);
+    if (loggedInUser) {
+      const issuedChatId = extractIssuedChatIdFromNotes(loggedInUser.notes);
+      if (issuedChatId) ids.add(issuedChatId);
+      if (guestSession.chatId && guestSession.chatId.length >= 20) {
+        ids.add(guestSession.chatId);
+      }
+      for (const t of ownedThreads) {
+        if (t.id && t.id.length >= 20) ids.add(t.id);
+      }
+    }
+    return Array.from(ids);
+  }, [activeChatId, loggedInUser?.id, loggedInUser?.notes, guestSession.chatId, ownedThreads]);
+
+  const candidateChatIdsKey = candidateChatIds.join('|');
+
+  // Subscribe to all candidate thread metadata whenever modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const ids = candidateChatIdsKey.split('|').filter(Boolean);
+    const unsubs = ids.map(chatId =>
+      subscribeIdChatThread(chatId, (nextThread, meta) => {
+        setThreadsById(prev => ({ ...prev, [chatId]: nextThread }));
+        if (!nextThread) {
+          setCommittedIds(prev => (prev[chatId] ? { ...prev, [chatId]: false } : prev));
+          return;
+        }
+        if (!meta?.hasPendingWrites) {
+          setCommittedIds(prev => (prev[chatId] ? prev : { ...prev, [chatId]: true }));
+        }
+        if (nextThread.unreadByUser && !meta?.hasPendingWrites) {
+          void fsMarkIdChatRead(chatId, 'user');
+        }
+      })
+    );
+    return () => unsubs.forEach(u => u());
+  }, [isOpen, candidateChatIdsKey]);
+
+  // Determine which candidate chats actually belong to this user and are committed on server
+  const verifiedChatIds = useMemo(() => {
+    const result: string[] = [];
+    const normalizedUser = loggedInUser?.username?.toLowerCase();
+    for (const chatId of candidateChatIds) {
+      const t = threadsById[chatId];
+      if (!t || !committedIds[chatId]) continue;
+      // Guard: if a logged-in user shares a browser with another account, don't mix another user's guest chat
+      if (loggedInUser && chatId === guestSession.chatId && chatId !== activeChatId) {
+        const issuedToOther =
+          Boolean(t.issuedUsername) &&
+          t.issuedUsername!.toLowerCase() !== normalizedUser;
+        const linkedToOther =
+          Boolean(t.userId) && t.userId !== loggedInUser.id;
+        if (issuedToOther || linkedToOther) continue;
+      }
+      result.push(chatId);
+    }
+    return result;
+  }, [candidateChatIds, threadsById, committedIds, loggedInUser?.id, loggedInUser?.username, guestSession.chatId, activeChatId]);
+
+  const verifiedChatIdsKey = verifiedChatIds.join('|');
+
+  // Subscribe to messages across ALL verified user-admin chat threads
+  useEffect(() => {
+    if (!isOpen) return;
+    const ids = verifiedChatIdsKey.split('|').filter(Boolean);
+    if (ids.length === 0) {
+      setMessagesByChatId({});
+      return;
+    }
+    const activeSet = new Set(ids);
+    setMessagesByChatId(prev => {
+      const next: Record<string, IdChatMessage[]> = {};
+      for (const k of Object.keys(prev)) {
+        if (activeSet.has(k)) next[k] = prev[k];
+      }
+      return next;
+    });
+    const unsubs = ids.map(chatId =>
+      subscribeIdChatMessages(chatId, list => {
+        setMessagesByChatId(prev => ({ ...prev, [chatId]: list }));
+      })
+    );
+    return () => unsubs.forEach(u => u());
+  }, [isOpen, verifiedChatIdsKey]);
+
+  // Merge all messages from every linked Admin thread into one continuous permanent timeline
+  const messages = useMemo(() => {
+    const merged: IdChatMessage[] = [];
+    const seen = new Set<string>();
+    for (const chatId of verifiedChatIds) {
+      const list = messagesByChatId[chatId] || [];
+      for (const m of list) {
+        const key = `${m.chatId}:${m.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(m);
+        }
+      }
+    }
+    return merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }, [verifiedChatIds, messagesByChatId]);
+
+  const thread = threadsById[activeChatId] || null;
+  const anyExistingThread = useMemo(() => {
+    if (thread) return thread;
+    for (const chatId of verifiedChatIds) {
+      if (threadsById[chatId]) return threadsById[chatId];
+    }
+    return null;
+  }, [thread, verifiedChatIds, threadsById]);
 
   // Auto scroll to newest message
   useEffect(() => {
@@ -222,6 +333,14 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
 
     if (res.success) {
       setPendingPhoto(null);
+      void notifyAdminOfNewIdChat({
+        chatId: guestSession.chatId,
+        senderName: cleanName,
+        requestedUsername: requestedUsername.trim() || undefined,
+        contactInfo: contactInfo.trim() || undefined,
+        messageText: firstMessage.trim(),
+        hasPhoto: Boolean(photoToSend)
+      });
     } else {
       setErrorMsg(res.error || 'Could not start chat. Please try again.');
     }
@@ -238,55 +357,49 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
     setReplyText('');
     setPendingPhoto(null);
 
+    const senderDisplayName =
+      loggedInUser?.fullName ||
+      loggedInUser?.username ||
+      thread?.visitorName ||
+      guestSession.visitorName ||
+      'Guest';
+
     const res = await fsSendVisitorIdChatMessage({
       chatId: activeChatId,
       userId: loggedInUser?.id,
       username: loggedInUser?.username,
-      visitorName:
-        loggedInUser?.fullName ||
-        loggedInUser?.username ||
-        thread?.visitorName ||
-        guestSession.visitorName ||
-        'Guest',
+      visitorName: senderDisplayName,
       text: textToSend,
       imageUrl: photoToSend
     });
     setIsSending(false);
 
-    if (!res.success) {
+    if (res.success) {
+      void notifyAdminOfNewIdChat({
+        chatId: activeChatId,
+        senderName: senderDisplayName,
+        username: loggedInUser?.username || thread?.username,
+        requestedUsername: thread?.requestedUsername,
+        contactInfo: thread?.contactInfo,
+        messageText: textToSend,
+        hasPhoto: Boolean(photoToSend)
+      });
+    } else {
       setReplyText(textToSend);
       if (photoToSend) setPendingPhoto(photoToSend);
       setErrorMsg(res.error || 'Failed to send message');
     }
   };
 
-  const handleResetGuestChat = () => {
-    const fresh: StoredChatSession = {
-      chatId: generateSecureChatId(),
-      visitorName: defaultVisitorName || ''
-    };
-    saveStoredChatSession(fresh);
-    setGuestSession(fresh);
-    setThread(null);
-    setIsThreadCommitted(false);
-    setMessages([]);
-    setPendingPhoto(null);
-    setVisitorName(defaultVisitorName || '');
-    setRequestedUsername('');
-    setContactInfo('');
-    setFirstMessage('Hi Admin, please create a new User ID for me.');
-    setErrorMsg('');
-  };
-
   const statusMeta =
-    thread?.status === 'issued'
+    anyExistingThread?.status === 'issued'
       ? {
           label: 'ID Issued',
           cls: 'text-[#14e071] bg-[#14e071]/15 border-[#14e071]/40'
         }
-      : thread?.status === 'closed'
+      : anyExistingThread?.status === 'closed'
         ? {
-            label: 'Closed',
+            label: 'Saved History',
             cls: 'text-slate-300 bg-white/[0.06] border-white/[0.12]'
           }
         : {
@@ -294,7 +407,7 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
             cls: 'text-amber-300 bg-amber-500/15 border-amber-500/35'
           };
 
-  const showIntakeForm = !loggedInUser && !thread;
+  const showIntakeForm = !loggedInUser && !anyExistingThread;
 
   return (
     <AnimatePresence>
@@ -343,16 +456,6 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {!loggedInUser && thread && (
-                  <button
-                    type="button"
-                    onClick={handleResetGuestChat}
-                    title="Start a new ID request chat"
-                    className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={onClose}
@@ -496,21 +599,28 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
                       </>
                     ) : (
                       <>
-                        Requester: <strong className="text-white">{thread?.visitorName}</strong>
-                        {thread?.requestedUsername ? ` · Desired: @${thread.requestedUsername}` : ''}
+                        Requester: <strong className="text-white">{anyExistingThread?.visitorName}</strong>
+                        {anyExistingThread?.requestedUsername ? ` · Desired: @${anyExistingThread.requestedUsername}` : ''}
                       </>
                     )}
                   </span>
-                  {thread?.issuedUsername && (
-                    <span className="text-[#14e071] font-semibold font-mono-numbers">
-                      Issued: @{thread.issuedUsername}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {messages.length > 0 && (
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        {messages.length} saved {messages.length === 1 ? 'message' : 'messages'}
+                      </span>
+                    )}
+                    {anyExistingThread?.issuedUsername && (
+                      <span className="text-[#14e071] font-semibold font-mono-numbers">
+                        Issued: @{anyExistingThread.issuedUsername}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Live Messages Stream */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#060b0e] min-h-[260px]">
-                  {!thread && loggedInUser ? (
+                  {messages.length === 0 && !anyExistingThread && loggedInUser ? (
                     <div className="py-6 text-center space-y-3">
                       <div className="w-11 h-11 rounded-2xl bg-[#14e071]/15 border border-[#14e071]/35 mx-auto flex items-center justify-center">
                         <Sparkles className="w-5 h-5 text-[#14e071]" />
@@ -520,7 +630,7 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
                           Direct Live Chat with Admin
                         </h4>
                         <p className="text-[11px] text-slate-400 leading-relaxed">
-                          Send a message or attach a payment/deposit screenshot below. Admin replies appear here in real time.
+                          Send a message or attach a payment/deposit screenshot below. All your messages with Admin stay saved here permanently.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
@@ -545,15 +655,27 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
                       Loading conversation...
                     </div>
                   ) : (
-                    messages.map(msg => {
+                    messages.map((msg, idx) => {
                       const isAdminMsg = msg.senderRole === 'admin';
                       const showBodyText =
                         msg.text && !(msg.imageUrl && msg.text === '[Photo]');
+                      const currentDateLabel = formatMessageDateLabel(msg.createdAt);
+                      const prevDateLabel =
+                        idx > 0 ? formatMessageDateLabel(messages[idx - 1].createdAt) : '';
+                      const showDateSeparator =
+                        Boolean(currentDateLabel) && currentDateLabel !== prevDateLabel;
                       return (
-                        <div
-                          key={msg.id}
-                          className={`flex flex-col ${isAdminMsg ? 'items-start' : 'items-end'}`}
-                        >
+                        <React.Fragment key={`${msg.chatId}:${msg.id}`}>
+                          {showDateSeparator && (
+                            <div className="flex items-center justify-center my-2">
+                              <span className="px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[10px] font-semibold text-slate-400">
+                                {currentDateLabel}
+                              </span>
+                            </div>
+                          )}
+                          <div
+                            className={`flex flex-col ${isAdminMsg ? 'items-start' : 'items-end'}`}
+                          >
                           <div
                             className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs space-y-2 ${
                               isAdminMsg
@@ -678,7 +800,8 @@ export const NewIdChatModal: React.FC<NewIdChatModalProps> = ({
                               </div>
                             )}
                           </div>
-                        </div>
+                          </div>
+                        </React.Fragment>
                       );
                     })
                   )}

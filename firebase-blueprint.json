@@ -69,6 +69,12 @@
         "phoneNumber": { "type": "string", "maxLength": 40 },
         "buttonLabel": { "type": "string", "maxLength": 60 },
         "defaultMessage": { "type": "string", "maxLength": 300 },
+        "browserEnabled": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "ntfyEnabled": { "type": "boolean" },
+        "ntfyTopic": { "type": "string", "maxLength": 64 },
+        "telegramEnabled": { "type": "boolean" },
+        "telegramChatId": { "type": "string", "maxLength": 20 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedAt"]
@@ -253,11 +259,12 @@
     },
     "IdChatThread": {
       "title": "IdChatThread",
-      "description": "Live support chat thread between a user/visitor and admin for issuing a new account ID.",
+      "description": "Live support chat thread between a user/visitor and admin for issuing a new account ID and ongoing support.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 20, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
         "username": { "type": "string", "maxLength": 64 },
         "visitorName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "contactInfo": { "type": "string", "maxLength": 80 },
@@ -266,6 +273,7 @@
         "lastMessage": { "type": "string", "maxLength": 500 },
         "unreadByAdmin": { "type": "boolean" },
         "unreadByUser": { "type": "boolean" },
+        "hiddenByAdmin": { "type": "boolean" },
         "issuedUsername": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -325,7 +333,7 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformSetting" },
-      "description": "Global platform gateway and WhatsApp support settings."
+      "description": "Global platform gateway, WhatsApp support, and admin-only phone notification settings."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },

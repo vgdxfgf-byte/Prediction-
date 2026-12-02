@@ -19,20 +19,33 @@ import {
   ImagePlus,
   X,
   ZoomIn,
-  Trash2
+  Trash2,
+  BellRing
 } from 'lucide-react';
+import { AdminPhoneAlertsPanel } from './AdminPhoneAlertsPanel';
 
 type ThreadFilter = 'all' | 'open' | 'issued' | 'closed';
 
-export const AdminIdChats: React.FC = () => {
+interface AdminIdChatsProps {
+  initialSelectedChatId?: string | null;
+  onClearInitialSelectedChatId?: () => void;
+}
+
+export const AdminIdChats: React.FC<AdminIdChatsProps> = ({
+  initialSelectedChatId,
+  onClearInitialSelectedChatId
+}) => {
   const {
     idChats,
+    adminNotifications,
     createUser,
     sendAdminIdChatReply,
     updateIdChatStatus,
     deleteIdChat,
     markIdChatRead
   } = useApp();
+
+  const [showPhoneAlerts, setShowPhoneAlerts] = useState(false);
 
   const [filter, setFilter] = useState<ThreadFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -75,6 +88,15 @@ export const AdminIdChats: React.FC = () => {
       );
     });
   }, [idChats, filter, searchQuery]);
+
+  // Jump directly to a specific chat when opened from a phone/browser alert
+  useEffect(() => {
+    if (initialSelectedChatId && idChats.some(c => c.id === initialSelectedChatId)) {
+      setFilter('all');
+      setSelectedChatId(initialSelectedChatId);
+      onClearInitialSelectedChatId?.();
+    }
+  }, [initialSelectedChatId, idChats, onClearInitialSelectedChatId]);
 
   // Select first thread automatically if none selected
   useEffect(() => {
@@ -174,6 +196,7 @@ export const AdminIdChats: React.FC = () => {
     const replyRes = await sendAdminIdChatReply({
       chatId: selectedChat.id,
       text: `Your new ApexPredict account is ready with ${coinsNum.toLocaleString()} coins! Use the credentials below to sign in.`,
+      issuedUserId: createRes.user.id,
       issuedUsername: issuedUser,
       issuedPassword: issuedPass,
       nextStatus: 'issued'
@@ -279,7 +302,24 @@ export const AdminIdChats: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-mono-numbers">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono-numbers">
+          <button
+            type="button"
+            onClick={() => setShowPhoneAlerts(prev => !prev)}
+            className={`px-3 py-1.5 rounded-xl border font-bold font-sans flex items-center gap-1.5 transition cursor-pointer ${
+              showPhoneAlerts
+                ? 'bg-[#14e071] text-[#04130b] border-[#14e071]'
+                : adminNotifications.ntfyEnabled || adminNotifications.telegramEnabled
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-[#14e071] hover:bg-emerald-500/25'
+                  : 'bg-white/[0.06] border-white/[0.12] text-slate-200 hover:bg-white/[0.1]'
+            }`}
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            Phone Alerts
+            {(adminNotifications.ntfyEnabled || adminNotifications.telegramEnabled) && !showPhoneAlerts && (
+              <span className="w-2 h-2 rounded-full bg-[#14e071]" />
+            )}
+          </button>
           <span className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">
             {unreadCount} Unread
           </span>
@@ -288,6 +328,11 @@ export const AdminIdChats: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {/* Collapsible Phone Push Notifications Setup */}
+      {showPhoneAlerts && (
+        <AdminPhoneAlertsPanel onClose={() => setShowPhoneAlerts(false)} />
+      )}
 
       {/* Main Split Inbox */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -476,9 +521,10 @@ export const AdminIdChats: React.FC = () => {
                         type="button"
                         disabled={deletingChat}
                         onClick={handleDeleteSelectedChat}
+                        title="Hides from Admin inbox only — user keeps full chat history"
                         className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer disabled:opacity-60"
                       >
-                        {deletingChat ? 'Deleting...' : 'Confirm Delete'}
+                        {deletingChat ? 'Removing...' : 'Remove from Inbox'}
                       </button>
                       <button
                         type="button"
@@ -493,11 +539,11 @@ export const AdminIdChats: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteChatId(selectedChat.id)}
-                      title="Delete entire chat"
+                      title="Remove from Admin inbox (user keeps full chat history)"
                       className="px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 transition cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      Delete
+                      Remove
                     </button>
                   )}
                 </div>
