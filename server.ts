@@ -933,8 +933,8 @@ async function startServer() {
       title: data.title.trim(),
       subtitle: typeof data.subtitle === 'string' ? data.subtitle.trim() : '',
       category: data.category || 'Sports',
-      yesOdds: Number(data.yesOdds) || 1.9,
-      noOdds: Number(data.noOdds) || 1.9,
+      yesOdds: 1.8,
+      noOdds: 1.8,
       minBet,
       maxBet,
       closingTime: data.closingTime || new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
@@ -964,8 +964,8 @@ async function startServer() {
     if (typeof data.title === 'string' && data.title.trim()) pred.title = data.title.trim();
     if (typeof data.subtitle === 'string') pred.subtitle = data.subtitle.trim();
     if (data.category) pred.category = data.category;
-    if (data.yesOdds !== undefined) pred.yesOdds = Number(data.yesOdds);
-    if (data.noOdds !== undefined) pred.noOdds = Number(data.noOdds);
+    if (data.yesOdds !== undefined) pred.yesOdds = 1.8;
+    if (data.noOdds !== undefined) pred.noOdds = 1.8;
     if (data.minBet !== undefined) {
       const nextMin = Number(data.minBet);
       if (Number.isFinite(nextMin)) pred.minBet = Math.max(500, Math.min(99999, nextMin));

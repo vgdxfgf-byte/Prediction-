@@ -185,11 +185,9 @@ interface AppContextType {
   }) => Promise<ActionResult>;
   getOwnPrivatePhone: () => Promise<string>;
   clearPhoneRecaptcha: (containerId?: string) => void;
-  loginAdmin: (username: string, pass: string) => Promise<ActionResult>;
   loginAdminWithGoogle: () => Promise<ActionResult>;
   logout: () => void;
   changePassword: (userId: string, oldPass: string, newPass: string) => Promise<ActionResult>;
-  changeAdminCredentials: (currentPassword: string, newPassword: string, newUsername?: string) => Promise<ActionResult>;
 
   // Data
   users: User[];
@@ -890,10 +888,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  const loginAdmin = async (_username: string, _pass: string): Promise<ActionResult> => {
-    return loginAdminWithGoogle();
-  };
-
   const logout = () => {
     safeRemoveStorage(STORAGE_KEYS.USER_DOC_ID);
     setActiveUserId(null);
@@ -907,17 +901,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const changePassword = async (_userId: string, oldPass: string, newPass: string): Promise<ActionResult> => {
     if (!currentUser) return { success: false, error: 'Not signed in' };
     return fsChangeOwnPassword(currentUser, oldPass, newPass);
-  };
-
-  const changeAdminCredentials = async (
-    _currentPassword: string,
-    _newPassword: string,
-    _newUsername?: string
-  ): Promise<ActionResult> => {
-    return {
-      success: false,
-      error: `Admin authentication is managed via Google Sign-In (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-    };
   };
 
   // --- Bet Builder Actions ---
@@ -1350,11 +1333,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         completeOwnPhoneOtp,
         getOwnPrivatePhone,
         clearPhoneRecaptcha,
-        loginAdmin,
         loginAdminWithGoogle,
         logout,
         changePassword,
-        changeAdminCredentials,
 
         users,
         predictions,

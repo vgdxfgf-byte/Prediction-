@@ -4,17 +4,12 @@ import {
   Coins,
   ShieldCheck,
   LogOut,
-  KeyRound,
   Layers,
   Plus,
   ArrowDownUp,
   ChevronDown,
   TrendingUp,
   Crown,
-  X,
-  CheckCircle2,
-  AlertTriangle,
-  Lock,
   User as UserIcon,
   LayoutDashboard,
   MessageSquareText,
@@ -49,7 +44,6 @@ export const Header: React.FC<HeaderProps> = ({
     currentUser,
     adminUser,
     logout,
-    changeAdminCredentials,
     deposits,
     withdrawals,
     idChats,
@@ -57,59 +51,11 @@ export const Header: React.FC<HeaderProps> = ({
   } = useApp();
 
   const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [showAdminSecurity, setShowAdminSecurity] = useState(false);
-
-  // Admin password change state
-  const [adminCurrPass, setAdminCurrPass] = useState('');
-  const [adminNewUsername, setAdminNewUsername] = useState('');
-  const [adminNewPass, setAdminNewPass] = useState('');
-  const [adminConfirmPass, setAdminConfirmPass] = useState('');
-  const [adminSecError, setAdminSecError] = useState('');
-  const [adminSecSuccess, setAdminSecSuccess] = useState('');
 
   const pendingRequestsCount =
     deposits.filter(d => d.status === 'pending').length +
     withdrawals.filter(w => w.status === 'pending' || w.status === 'processing').length;
   const unreadIdChatsCount = idChats.filter(c => c.unreadByAdmin).length;
-
-  const handleOpenAdminSecurity = () => {
-    setAdminNewUsername(adminUser?.username || 'admin');
-    setAdminCurrPass('');
-    setAdminNewPass('');
-    setAdminConfirmPass('');
-    setAdminSecError('');
-    setAdminSecSuccess('');
-    setShowAdminSecurity(true);
-  };
-
-  const handleAdminSecuritySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAdminSecError('');
-    setAdminSecSuccess('');
-
-    if (adminNewPass !== adminConfirmPass) {
-      setAdminSecError('New password and confirmation do not match');
-      return;
-    }
-    if (adminNewPass.length < 6) {
-      setAdminSecError('New admin password must be at least 6 characters long');
-      return;
-    }
-
-    const res = await changeAdminCredentials(adminCurrPass, adminNewPass, adminNewUsername);
-    if (res.success) {
-      setAdminSecSuccess('Administrator credentials updated successfully.');
-      setAdminCurrPass('');
-      setAdminNewPass('');
-      setAdminConfirmPass('');
-      setTimeout(() => {
-        setShowAdminSecurity(false);
-        setAdminSecSuccess('');
-      }, 1800);
-    } else {
-      setAdminSecError(res.error || 'Failed to update administrator credentials');
-    }
-  };
 
   const isAdminPortal = activePortal === 'admin';
 
@@ -387,14 +333,6 @@ export const Header: React.FC<HeaderProps> = ({
               {activePortal === 'admin' && adminUser && (
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={handleOpenAdminSecurity}
-                    title="Manage Admin Password & Security"
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[#14e071] text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Security</span>
-                  </button>
-                  <button
                     onClick={logout}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0d161d] hover:bg-rose-500/15 text-slate-300 hover:text-rose-400 text-xs font-semibold border border-white/[0.08] whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
@@ -441,111 +379,6 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </header>
-
-      {/* Admin Security / Password Update Modal */}
-      {showAdminSecurity && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md bg-[#0d151b] border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden text-xs">
-            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between bg-[#080e13]">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#14e071]" />
-                <h3 className="font-bold text-sm text-white">Administrator Security Settings</h3>
-              </div>
-              <button
-                onClick={() => setShowAdminSecurity(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/[0.06] transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAdminSecuritySubmit} className="p-5 space-y-4">
-              <div className="space-y-1">
-                <label className="text-slate-300 font-semibold block">Admin Username</label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  value={adminNewUsername}
-                  onChange={e => setAdminNewUsername(e.target.value)}
-                  className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3 py-2 text-white outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-slate-300 font-semibold block">Current Admin Password</label>
-                <div className="relative">
-                  <Lock className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-                  <input
-                    type="password"
-                    required
-                    value={adminCurrPass}
-                    onChange={e => setAdminCurrPass(e.target.value)}
-                    placeholder="Enter current admin password"
-                    className="w-full pl-9 pr-3 py-2 bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl text-white outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-slate-300 font-semibold block">New Admin Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={adminNewPass}
-                  onChange={e => setAdminNewPass(e.target.value)}
-                  placeholder="Minimum 6 characters"
-                  className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3 py-2 text-white outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-slate-300 font-semibold block">Confirm New Admin Password</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={adminConfirmPass}
-                  onChange={e => setAdminConfirmPass(e.target.value)}
-                  placeholder="Re-enter new admin password"
-                  className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3 py-2 text-white outline-none"
-                />
-              </div>
-
-              {adminSecError && (
-                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>{adminSecError}</span>
-                </div>
-              )}
-
-              {adminSecSuccess && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[#14e071] flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{adminSecSuccess}</span>
-                </div>
-              )}
-
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowAdminSecurity(false)}
-                  className="w-1/3 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 font-semibold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl apex-glow-btn font-bold uppercase tracking-wider transition cursor-pointer"
-                >
-                  Update Credentials
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </>
   );
 };

@@ -54,21 +54,17 @@ function ballsToOversFloat(balls: number): number {
 }
 
 /**
- * Convert a fair YES probability [0.05..0.95] into realistic decimal YES/NO odds
- * with ~5.5% sportsbook/session margin, clamped to [1.05, 18.00].
+ * Fixed YES/NO odds at 1.80x on both sides while preserving estimated YES win probability %.
  */
-function probToYesNoOdds(yesProb: number, margin = 0.055): {
+function probToYesNoOdds(yesProb: number, _margin = 0.055): {
   yesOdds: number;
   noOdds: number;
   yesProbPct: number;
 } {
   const p = clamp(yesProb, 0.06, 0.94);
-  const overround = 1 + margin;
-  const rawYes = 1 / clamp(p * overround, 0.055, 0.95);
-  const rawNo = 1 / clamp((1 - p) * overround, 0.055, 0.95);
   return {
-    yesOdds: Number(clamp(rawYes, 1.05, 18).toFixed(2)),
-    noOdds: Number(clamp(rawNo, 1.05, 18).toFixed(2)),
+    yesOdds: 1.8,
+    noOdds: 1.8,
     yesProbPct: Math.round(p * 100)
   };
 }

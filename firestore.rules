@@ -362,7 +362,7 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && (
         isAdmin() ||
-        (settingId == 'whatsappSupport') ||
+        settingId == 'whatsappSupport' ||
         (settingId != 'adminNotifications' && isAuthenticatedAppUser())
       );
       allow list: if isAdmin();
