@@ -1,32 +1,29 @@
 import React, { useState, useRef } from 'react';
 import { motion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
-import { ShieldCheck, AlertCircle, Crown, KeyRound, Eye, EyeOff, Mail, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, AlertCircle, Crown, KeyRound, Eye, EyeOff } from 'lucide-react';
 
 interface AdminLoginProps {
   onGoToUserApp: () => void;
 }
 
 export const AdminLogin: React.FC<AdminLoginProps> = ({ onGoToUserApp }) => {
-  const { loginAdminWithGoogle, loginAdminWithPin, sendAdminPinSetupEmail } = useApp();
+  const { loginAdminWithGoogle, loginAdminWithPin } = useApp();
 
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [showDigits, setShowDigits] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
   const [isLoadingPin, setIsLoadingPin] = useState(false);
   const [isLoadingGoogle, setIsLoadingGoogle] = useState(false);
-  const [isSendingSetupLink, setIsSendingSetupLink] = useState(false);
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const pinCode = digits.join('');
-  const isBusy = isLoadingPin || isLoadingGoogle || isSendingSetupLink;
+  const isBusy = isLoadingPin || isLoadingGoogle;
 
   const submitPin = async (code: string) => {
     if (code.length !== 6 || isBusy) return;
     setErrorMsg('');
-    setInfoMsg('');
     setIsLoadingPin(true);
     const res = await loginAdminWithPin(code);
     setIsLoadingPin(false);
@@ -114,24 +111,8 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onGoToUserApp }) => {
     await submitPin(pinCode);
   };
 
-  const handleSendSetupLink = async () => {
-    setErrorMsg('');
-    setInfoMsg('');
-    setIsSendingSetupLink(true);
-    const res = await sendAdminPinSetupEmail();
-    setIsSendingSetupLink(false);
-    if (res.success) {
-      setInfoMsg(
-        'Setup link sent to your Admin email inbox! Open the email link, type any 6-digit number (for example 482910) as your new password and save, then come back here and enter those 6 digits above.'
-      );
-    } else {
-      setErrorMsg(res.error || 'Could not send setup email. Please try again.');
-    }
-  };
-
   const handleGoogleAdminLogin = async () => {
     setErrorMsg('');
-    setInfoMsg('');
     setIsLoadingGoogle(true);
     const res = await loginAdminWithGoogle();
     setIsLoadingGoogle(false);
@@ -181,14 +162,7 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onGoToUserApp }) => {
             </div>
           )}
 
-          {infoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-xs flex items-start gap-2 leading-relaxed">
-              <CheckCircle2 className="w-4 h-4 text-[#14e071] shrink-0 mt-0.5" />
-              <span>{infoMsg}</span>
-            </div>
-          )}
-
-          {/* 6-Digit Code Login (No Gmail popup needed) */}
+          {/* 6-Digit Code Login */}
           <form onSubmit={handlePinFormSubmit} className="space-y-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -239,21 +213,6 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onGoToUserApp }) => {
               <span>{isLoadingPin ? 'Verifying Code...' : 'Sign In with 6-Digit Code'}</span>
             </motion.button>
           </form>
-
-          {/* One-click Email Setup Link when Google popup isn't working or code not set yet */}
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void handleSendSetupLink()}
-            className="w-full py-2.5 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 disabled:opacity-50 text-amber-200 font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
-          >
-            <Mail className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>
-              {isSendingSetupLink
-                ? 'Sending Setup Link...'
-                : 'Create / Reset 6-Digit Code via Email Link'}
-            </span>
-          </button>
 
           {/* Divider */}
           <div className="relative flex items-center py-0.5">

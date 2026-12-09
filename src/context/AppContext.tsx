@@ -45,7 +45,6 @@ import {
   sendPhoneOtpForRegistration,
   signInAdminWithGoogle,
   signInAdminWithPinCode,
-  fsSendAdminPinSetupEmail,
   fsSetAdminPinCode,
   fsRemoveAdminPinCode,
   hasAdminPinCodeLinked,
@@ -192,7 +191,6 @@ interface AppContextType {
   clearPhoneRecaptcha: (containerId?: string) => void;
   loginAdminWithGoogle: () => Promise<ActionResult>;
   loginAdminWithPin: (pin: string) => Promise<ActionResult>;
-  sendAdminPinSetupEmail: () => Promise<ActionResult>;
   setAdminPinCode: (newPin: string, currentPin?: string) => Promise<ActionResult>;
   removeAdminPinCode: () => Promise<ActionResult>;
   adminHasPinCode: boolean;
@@ -912,10 +910,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  const sendAdminPinSetupEmail = async (): Promise<ActionResult> => {
-    return fsSendAdminPinSetupEmail();
-  };
-
   const setAdminPinCode = async (newPin: string, currentPin?: string): Promise<ActionResult> => {
     const res = await fsSetAdminPinCode({ newPin, currentPin });
     if (res.success) {
@@ -1382,7 +1376,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearPhoneRecaptcha,
         loginAdminWithGoogle,
         loginAdminWithPin,
-        sendAdminPinSetupEmail,
         setAdminPinCode,
         removeAdminPinCode,
         adminHasPinCode,

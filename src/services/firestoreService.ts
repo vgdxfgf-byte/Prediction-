@@ -24,7 +24,6 @@ import {
   reauthenticateWithPhoneNumber,
   reauthenticateWithPopup,
   RecaptchaVerifier,
-  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
@@ -426,7 +425,7 @@ function formatAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   if (code === 'auth/popup-closed-by-user') return 'Google sign-in popup was closed. Please try again.';
   if (code === 'auth/cancelled-popup-request') return 'Another sign-in popup was already open. Please try again.';
-  if (code === 'auth/popup-blocked') return 'Popup was blocked by your browser. Allow popups or use the 6-Digit Code Setup Link below.';
+  if (code === 'auth/popup-blocked') return 'Popup was blocked by your browser. Please allow popups and try again.';
   if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
     return 'Enable Phone and Email/Password providers in Firebase Console → Authentication → Sign-in method.';
   }
@@ -763,7 +762,7 @@ export async function signInAdminWithPinCode(
     if (code === 'auth/too-many-requests') {
       return {
         success: false,
-        error: 'Too many failed code attempts. Wait a minute or tap "Send 6-Digit Code Setup Link" below.'
+        error: 'Too many failed code attempts. Please wait a minute and try again.'
       };
     }
     if (
@@ -773,18 +772,9 @@ export async function signInAdminWithPinCode(
     ) {
       return {
         success: false,
-        error: 'Incorrect 6-digit code, or no code is set yet. Tap "Send 6-Digit Code Setup Link" below to set your own 6-digit code via email.'
+        error: 'Incorrect 6-digit code, or no 6-digit code has been set yet.'
       };
     }
-    return { success: false, error: formatAuthError(err) };
-  }
-}
-
-export async function fsSendAdminPinSetupEmail(): Promise<{ success: boolean; error?: string }> {
-  try {
-    await sendPasswordResetEmail(auth, BOOTSTRAPPED_ADMIN_EMAIL);
-    return { success: true };
-  } catch (err) {
     return { success: false, error: formatAuthError(err) };
   }
 }
