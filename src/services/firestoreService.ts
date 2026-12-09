@@ -22,11 +22,14 @@ import {
   linkWithPhoneNumber,
   reauthenticateWithCredential,
   reauthenticateWithPhoneNumber,
+  reauthenticateWithPopup,
   RecaptchaVerifier,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  unlink,
   updatePassword,
   type ConfirmationResult,
   type User as FirebaseAuthUser
@@ -422,7 +425,8 @@ function mapIdChatMessageDoc(id: string, data: Record<string, unknown>): IdChatM
 function formatAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   if (code === 'auth/popup-closed-by-user') return 'Google sign-in popup was closed. Please try again.';
-  if (code === 'auth/popup-blocked') return 'Popup was blocked by your browser. Please allow popups and try again.';
+  if (code === 'auth/cancelled-popup-request') return 'Another sign-in popup was already open. Please try again.';
+  if (code === 'auth/popup-blocked') return 'Popup was blocked by your browser. Allow popups or use the 6-Digit Code Setup Link below.';
   if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
     return 'Enable Phone and Email/Password providers in Firebase Console → Authentication → Sign-in method.';
   }
@@ -710,6 +714,184 @@ export async function signInAdminWithGoogle(): Promise<{ success: boolean; error
         createdAt: new Date().toISOString()
       }
     };
+  } catch (err) {
+    return { success: false, error: formatAuthError(err) };
+  }
+}
+
+export function hasAdminPinCodeLinked(authUser?: FirebaseAuthUser | null): boolean {
+  const u = authUser ?? auth.currentUser;
+  if (!u) return false;
+  return u.providerData.some(p => p.providerId === 'password');
+}
+
+export async function signInAdminWithPinCode(
+  pinInput: string
+): Promise<{ success: boolean; error?: string; admin?: User }> {
+  const cleanPin = (pinInput || '').replace(/\D/g, '');
+  if (!/^\d{6}$/.test(cleanPin)) {
+    return { success: false, error: 'Please enter a valid 6-digit numeric code' };
+  }
+
+  try {
+    const cred = await signInWithEmailAndPassword(auth, BOOTSTRAPPED_ADMIN_EMAIL, cleanPin);
+    const isAdmin = await checkIsFirebaseAdmin(cred.user);
+    if (!isAdmin) {
+      await signOut(auth);
+      return {
+        success: false,
+        error: 'Access denied. Verified administrator account required.'
+      };
+    }
+
+    await seedInitialFirestoreIfNeeded();
+    return {
+      success: true,
+      admin: {
+        id: 'usr_admin',
+        username: cred.user.email?.split('@')[0] || 'admin',
+        passwordHash: '',
+        fullName: cred.user.displayName || 'System Administrator',
+        email: cred.user.email || BOOTSTRAPPED_ADMIN_EMAIL,
+        coins: 999999,
+        status: 'active',
+        createdAt: new Date().toISOString()
+      }
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/too-many-requests') {
+      return {
+        success: false,
+        error: 'Too many failed code attempts. Wait a minute or tap "Send 6-Digit Code Setup Link" below.'
+      };
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
+      return {
+        success: false,
+        error: 'Incorrect 6-digit code, or no code is set yet. Tap "Send 6-Digit Code Setup Link" below to set your own 6-digit code via email.'
+      };
+    }
+    return { success: false, error: formatAuthError(err) };
+  }
+}
+
+export async function fsSendAdminPinSetupEmail(): Promise<{ success: boolean; error?: string }> {
+  try {
+    await sendPasswordResetEmail(auth, BOOTSTRAPPED_ADMIN_EMAIL);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: formatAuthError(err) };
+  }
+}
+
+export async function fsSetAdminPinCode(params: {
+  newPin: string;
+  currentPin?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.email) {
+    return { success: false, error: 'Administrator sign-in required' };
+  }
+  const isAdmin = await checkIsFirebaseAdmin(currentUser);
+  if (!isAdmin) {
+    return { success: false, error: 'Only verified administrators can set the 6-digit login code' };
+  }
+
+  const cleanNewPin = (params.newPin || '').replace(/\D/g, '');
+  const cleanCurrentPin = (params.currentPin || '').replace(/\D/g, '');
+
+  if (!/^\d{6}$/.test(cleanNewPin)) {
+    return { success: false, error: 'Enter exactly 6 digits (0-9) for your Admin code' };
+  }
+
+  const alreadyLinked = hasAdminPinCodeLinked(currentUser);
+  const hasGoogleLinked = currentUser.providerData.some(p => p.providerId === 'google.com');
+
+  try {
+    if (!alreadyLinked) {
+      const emailCred = EmailAuthProvider.credential(currentUser.email, cleanNewPin);
+      try {
+        await linkWithCredential(currentUser, emailCred);
+      } catch (linkErr) {
+        const code = (linkErr as { code?: string })?.code || '';
+        if (code === 'auth/requires-recent-login' && hasGoogleLinked) {
+          await reauthenticateWithPopup(currentUser, googleProvider);
+          await linkWithCredential(currentUser, emailCred);
+        } else if (
+          code === 'auth/provider-already-linked' ||
+          code === 'auth/credential-already-in-use' ||
+          code === 'auth/email-already-in-use'
+        ) {
+          try {
+            await updatePassword(currentUser, cleanNewPin);
+          } catch (updErr) {
+            if ((updErr as { code?: string })?.code === 'auth/requires-recent-login' && hasGoogleLinked) {
+              await reauthenticateWithPopup(currentUser, googleProvider);
+              await updatePassword(currentUser, cleanNewPin);
+            } else {
+              throw updErr;
+            }
+          }
+        } else {
+          throw linkErr;
+        }
+      }
+    } else {
+      if (cleanCurrentPin) {
+        if (!/^\d{6}$/.test(cleanCurrentPin)) {
+          return { success: false, error: 'Current code must be 6 digits' };
+        }
+        const currentCred = EmailAuthProvider.credential(currentUser.email, cleanCurrentPin);
+        await reauthenticateWithCredential(currentUser, currentCred);
+      } else if (!hasGoogleLinked) {
+        return { success: false, error: 'Enter your current 6-digit code to change it' };
+      }
+
+      try {
+        await updatePassword(currentUser, cleanNewPin);
+      } catch (updErr) {
+        if ((updErr as { code?: string })?.code === 'auth/requires-recent-login' && hasGoogleLinked) {
+          await reauthenticateWithPopup(currentUser, googleProvider);
+          await updatePassword(currentUser, cleanNewPin);
+        } else {
+          throw updErr;
+        }
+      }
+    }
+
+    await currentUser.reload();
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: formatAuthError(err) };
+  }
+}
+
+export async function fsRemoveAdminPinCode(): Promise<{ success: boolean; error?: string }> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    return { success: false, error: 'Administrator sign-in required' };
+  }
+  const isAdmin = await checkIsFirebaseAdmin(currentUser);
+  if (!isAdmin) {
+    return { success: false, error: 'Only verified administrators can remove the 6-digit code' };
+  }
+  const hasGoogleLinked = currentUser.providerData.some(p => p.providerId === 'google.com');
+  if (!hasGoogleLinked) {
+    return { success: false, error: 'Sign in with Google first before removing your 6-digit code' };
+  }
+  if (!hasAdminPinCodeLinked(currentUser)) {
+    return { success: true };
+  }
+
+  try {
+    await unlink(currentUser, 'password');
+    await currentUser.reload();
+    return { success: true };
   } catch (err) {
     return { success: false, error: formatAuthError(err) };
   }

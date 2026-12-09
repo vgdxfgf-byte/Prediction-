@@ -4,12 +4,19 @@ import {
   Coins,
   ShieldCheck,
   LogOut,
+  KeyRound,
   Layers,
   Plus,
   ArrowDownUp,
   ChevronDown,
   TrendingUp,
   Crown,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  Eye,
+  EyeOff,
+  Trash2,
   User as UserIcon,
   LayoutDashboard,
   MessageSquareText,
@@ -43,6 +50,9 @@ export const Header: React.FC<HeaderProps> = ({
     setActivePortal,
     currentUser,
     adminUser,
+    adminHasPinCode,
+    setAdminPinCode,
+    removeAdminPinCode,
     logout,
     deposits,
     withdrawals,
@@ -51,11 +61,76 @@ export const Header: React.FC<HeaderProps> = ({
   } = useApp();
 
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [currPin, setCurrPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [showPinText, setShowPinText] = useState(false);
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [pinSuccess, setPinSuccess] = useState('');
 
   const pendingRequestsCount =
     deposits.filter(d => d.status === 'pending').length +
     withdrawals.filter(w => w.status === 'pending' || w.status === 'processing').length;
   const unreadIdChatsCount = idChats.filter(c => c.unreadByAdmin).length;
+
+  const handleOpenPinModal = () => {
+    setCurrPin('');
+    setNewPin('');
+    setConfirmPin('');
+    setPinError('');
+    setPinSuccess('');
+    setShowPinModal(true);
+  };
+
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError('');
+    setPinSuccess('');
+
+    if (!/^\d{6}$/.test(newPin)) {
+      setPinError('Enter exactly 6 digits (0-9)');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      setPinError('Both 6-digit codes must match');
+      return;
+    }
+
+    setPinSaving(true);
+    const res = await setAdminPinCode(newPin, currPin || undefined);
+    setPinSaving(false);
+    if (res.success) {
+      setPinSuccess('6-digit Admin code saved! You can now log in without Gmail using this code.');
+      setCurrPin('');
+      setNewPin('');
+      setConfirmPin('');
+      setTimeout(() => {
+        setShowPinModal(false);
+        setPinSuccess('');
+      }, 2000);
+    } else {
+      setPinError(res.error || 'Failed to save 6-digit code');
+    }
+  };
+
+  const handleRemovePin = async () => {
+    setPinError('');
+    setPinSuccess('');
+    setPinSaving(true);
+    const res = await removeAdminPinCode();
+    setPinSaving(false);
+    if (res.success) {
+      setPinSuccess('6-digit Admin code removed. Admin login is now Google-only.');
+      setTimeout(() => {
+        setShowPinModal(false);
+        setPinSuccess('');
+      }, 1800);
+    } else {
+      setPinError(res.error || 'Failed to remove 6-digit code');
+    }
+  };
 
   const isAdminPortal = activePortal === 'admin';
 
@@ -333,6 +408,18 @@ export const Header: React.FC<HeaderProps> = ({
               {activePortal === 'admin' && adminUser && (
                 <div className="flex items-center gap-2">
                   <button
+                    onClick={handleOpenPinModal}
+                    title={adminHasPinCode ? 'Manage 6-Digit Admin Login Code' : 'Set 6-Digit Admin Login Code'}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      adminHasPinCode
+                        ? 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-[#14e071]'
+                        : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>{adminHasPinCode ? '6-Digit Code' : 'Set 6-Digit Code'}</span>
+                  </button>
+                  <button
                     onClick={logout}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0d161d] hover:bg-rose-500/15 text-slate-300 hover:text-rose-400 text-xs font-semibold border border-white/[0.08] whitespace-nowrap shrink-0 transition cursor-pointer"
                   >
@@ -379,6 +466,153 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </header>
+
+      {/* Admin 6-Digit Login Code Modal */}
+      {showPinModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-md bg-[#0d151b] border border-white/[0.1] rounded-2xl shadow-2xl overflow-hidden text-xs">
+            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between bg-[#080e13]">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#14e071]" />
+                <h3 className="font-bold text-sm text-white">Admin 6-Digit Login Code</h3>
+              </div>
+              <button
+                onClick={() => setShowPinModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/[0.06] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handlePinSubmit} className="p-5 space-y-4">
+              <div
+                className={`p-3 rounded-xl border text-[11px] leading-relaxed ${
+                  adminHasPinCode
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                }`}
+              >
+                {adminHasPinCode ? (
+                  <span>
+                    <strong className="text-[#14e071]">6-Digit Code Active.</strong> You can sign in to the Admin Portal on any device using only your 6-digit code—no Gmail needed.
+                  </span>
+                ) : (
+                  <span>
+                    <strong className="text-amber-300">Set Your 6-Digit Code:</strong> Choose any 6 numbers so you can log into Admin anytime without Gmail.
+                  </span>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowPinText(prev => !prev)}
+                  className="text-[11px] text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {showPinText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showPinText ? 'Hide digits' : 'Show digits'}</span>
+                </button>
+              </div>
+
+              {adminHasPinCode && (
+                <div className="space-y-1">
+                  <label className="text-slate-300 font-semibold block">
+                    Current 6-Digit Code <span className="text-slate-500 font-normal">(optional if signed in with Google)</span>
+                  </label>
+                  <input
+                    type={showPinText ? 'text' : 'password'}
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    value={currPin}
+                    onChange={e => setCurrPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3.5 py-2.5 text-white font-mono text-base tracking-[0.4em] text-center outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-slate-300 font-semibold block">
+                  {adminHasPinCode ? 'New 6-Digit Code' : 'Choose 6-Digit Code'}
+                </label>
+                <input
+                  type={showPinText ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={newPin}
+                  onChange={e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6 digits"
+                  className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3.5 py-2.5 text-white font-mono text-base tracking-[0.4em] text-center outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-slate-300 font-semibold block">Confirm 6-Digit Code</label>
+                <input
+                  type={showPinText ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={confirmPin}
+                  onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Re-enter 6 digits"
+                  className="w-full bg-[#070c10] border border-white/[0.1] focus:border-[#14e071] rounded-xl px-3.5 py-2.5 text-white font-mono text-base tracking-[0.4em] text-center outline-none"
+                />
+              </div>
+
+              {pinError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{pinError}</span>
+                </div>
+              )}
+
+              {pinSuccess && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[#14e071] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{pinSuccess}</span>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={pinSaving}
+                  onClick={() => setShowPinModal(false)}
+                  className="w-1/3 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 font-semibold transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={pinSaving || newPin.length !== 6 || confirmPin.length !== 6}
+                  className="flex-1 py-2.5 rounded-xl apex-glow-btn disabled:opacity-50 font-bold uppercase tracking-wider transition cursor-pointer"
+                >
+                  {pinSaving ? 'Saving...' : adminHasPinCode ? 'Update 6-Digit Code' : 'Save 6-Digit Code'}
+                </button>
+              </div>
+
+              {adminHasPinCode && (
+                <div className="pt-2 border-t border-white/[0.08] flex justify-center">
+                  <button
+                    type="button"
+                    disabled={pinSaving}
+                    onClick={() => void handleRemovePin()}
+                    className="text-[11px] text-rose-400 hover:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Disable 6-Digit Code Login</span>
+                  </button>
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 };

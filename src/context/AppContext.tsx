@@ -44,6 +44,11 @@ import {
   sendPhoneOtpForPasswordReset,
   sendPhoneOtpForRegistration,
   signInAdminWithGoogle,
+  signInAdminWithPinCode,
+  fsSendAdminPinSetupEmail,
+  fsSetAdminPinCode,
+  fsRemoveAdminPinCode,
+  hasAdminPinCodeLinked,
   signInUserWithCredentials,
   subscribeAdminPortalData,
   subscribePublicData,
@@ -186,6 +191,11 @@ interface AppContextType {
   getOwnPrivatePhone: () => Promise<string>;
   clearPhoneRecaptcha: (containerId?: string) => void;
   loginAdminWithGoogle: () => Promise<ActionResult>;
+  loginAdminWithPin: (pin: string) => Promise<ActionResult>;
+  sendAdminPinSetupEmail: () => Promise<ActionResult>;
+  setAdminPinCode: (newPin: string, currentPin?: string) => Promise<ActionResult>;
+  removeAdminPinCode: () => Promise<ActionResult>;
+  adminHasPinCode: boolean;
   logout: () => void;
   changePassword: (userId: string, oldPass: string, newPass: string) => Promise<ActionResult>;
 
@@ -362,6 +372,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [adminHasPinCode, setAdminHasPinCode] = useState<boolean>(false);
 
   const [users, setUsers] = useState<User[]>([]);
   const [predictions, setPredictions] = useState<Prediction[]>([]);
@@ -596,6 +607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         await seedInitialFirestoreIfNeeded();
         if (!active) return;
+        setAdminHasPinCode(hasAdminPinCodeLinked(fbAuthUser));
         setAdminUser({
           id: 'usr_admin',
           username: fbAuthUser.email?.split('@')[0] || 'admin',
@@ -883,9 +895,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!res.success || !res.admin) {
       return { success: false, error: res.error || 'Administrator sign-in failed' };
     }
+    setAdminHasPinCode(hasAdminPinCodeLinked(auth.currentUser));
     setAdminUser(res.admin);
     setActivePortal('admin');
     return { success: true };
+  };
+
+  const loginAdminWithPin = async (pin: string): Promise<ActionResult> => {
+    const res = await signInAdminWithPinCode(pin);
+    if (!res.success || !res.admin) {
+      return { success: false, error: res.error || 'Invalid 6-digit admin code' };
+    }
+    setAdminHasPinCode(true);
+    setAdminUser(res.admin);
+    setActivePortal('admin');
+    return { success: true };
+  };
+
+  const sendAdminPinSetupEmail = async (): Promise<ActionResult> => {
+    return fsSendAdminPinSetupEmail();
+  };
+
+  const setAdminPinCode = async (newPin: string, currentPin?: string): Promise<ActionResult> => {
+    const res = await fsSetAdminPinCode({ newPin, currentPin });
+    if (res.success) {
+      setAdminHasPinCode(true);
+      return { success: true };
+    }
+    return { success: false, error: res.error || 'Failed to save 6-digit admin code' };
+  };
+
+  const removeAdminPinCode = async (): Promise<ActionResult> => {
+    const res = await fsRemoveAdminPinCode();
+    if (res.success) {
+      setAdminHasPinCode(false);
+      return { success: true };
+    }
+    return { success: false, error: res.error || 'Failed to remove 6-digit admin code' };
   };
 
   const logout = () => {
@@ -893,6 +939,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveUserId(null);
     setCurrentUser(null);
     setAdminUser(null);
+    setAdminHasPinCode(false);
     setBuilderSelections([]);
     clearPortalRecords();
     void logoutFirebase();
@@ -1334,6 +1381,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getOwnPrivatePhone,
         clearPhoneRecaptcha,
         loginAdminWithGoogle,
+        loginAdminWithPin,
+        sendAdminPinSetupEmail,
+        setAdminPinCode,
+        removeAdminPinCode,
+        adminHasPinCode,
         logout,
         changePassword,
 
