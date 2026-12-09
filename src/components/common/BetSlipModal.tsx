@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Prediction } from '../../types';
 import { useApp } from '../../context/AppContext';
-import cricketHeroImg from '../../assets/images/hero_cricket_stadium_1794598510096.jpg';
-import cinemaHeroImg from '../../assets/images/hero_cinema_premiere_1794598510861.jpg';
 import {
   X,
   CheckCircle2,
@@ -43,7 +41,6 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
   const [choice, setChoice] = useState<'YES' | 'NO'>(initialChoice);
   const [amount, setAmount] = useState<number>(500);
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [imgFailed, setImgFailed] = useState<boolean>(false);
   const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [successData, setSuccessData] = useState<{
@@ -59,7 +56,6 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
       setAmount(Math.max(prediction.minBet, 500));
     }
     setErrorMsg('');
-    setImgFailed(false);
     setSuccessData(null);
     setIsSubmitting(false);
     setLiveNowMs(Date.now());
@@ -88,13 +84,6 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
   const isInsufficient = userCoins < amount;
   const totalPool = prediction.totalYesVolume + prediction.totalNoVolume;
   const closeDate = new Date(prediction.closingTime);
-
-  const heroBanner =
-    prediction.category === 'Movies'
-      ? cinemaHeroImg
-      : prediction.category === 'Cricket'
-        ? cricketHeroImg
-        : null;
 
   const handleQuickAdd = (added: number) => {
     setAmount(prev => Math.min(prediction.maxBet, prev + added));
@@ -171,22 +160,44 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.16 }}
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.96, y: 10 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-md bg-[#0a1116] border border-[#14e071]/30 rounded-2xl shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-md bg-[#0a1116] border border-[#14e071]/35 rounded-2xl shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col max-h-[94dvh]"
         onClick={e => e.stopPropagation()}
       >
-        {/* Top Modal Bar (Screen 2 style) */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07] bg-[#080e13]">
-          <h3 className="font-bold text-sm text-white">Prediction Market</h3>
+        {/* Compact Top Bar with Category & Live Badge */}
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.07] bg-[#080e13] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {prediction.category === 'Movies' ? (
+              <Film className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            ) : prediction.category === 'Cricket' ? (
+              <Trophy className="w-3.5 h-3.5 text-[#14e071] shrink-0" />
+            ) : (
+              <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            )}
+            <span className="font-bold text-xs text-slate-200 truncate">
+              {prediction.subtitle || prediction.category}
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shrink-0 ${
+                isBettingOpen
+                  ? 'bg-[#14e071]/20 text-[#14e071] border border-[#14e071]/35'
+                  : 'bg-amber-400/20 text-amber-300 border border-amber-400/35'
+              }`}
+            >
+              {isBettingOpen ? 'Live' : isExpired ? 'Auto-Paused' : 'Paused'}
+            </span>
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+            aria-label="Close bet slip"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -198,25 +209,25 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="p-6 text-center space-y-4"
+            className="p-5 text-center space-y-3.5"
           >
             <motion.div
               initial={{ scale: 0.6, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ type: 'spring', stiffness: 360, damping: 20 }}
-              className="w-16 h-16 rounded-full bg-emerald-500/15 border-2 border-[#14e071]/50 text-[#14e071] mx-auto flex items-center justify-center"
+              className="w-14 h-14 rounded-full bg-emerald-500/15 border-2 border-[#14e071]/50 text-[#14e071] mx-auto flex items-center justify-center"
             >
-              <CheckCircle2 className="w-9 h-9" />
+              <CheckCircle2 className="w-8 h-8" />
             </motion.div>
 
             <div>
-              <h4 className="text-xl font-black text-white">Prediction Confirmed!</h4>
-              <p className="text-xs text-slate-400 mt-1">
+              <h4 className="text-lg font-black text-white">Prediction Confirmed!</h4>
+              <p className="text-xs text-slate-400 mt-0.5">
                 Your prediction is locked in on the platform ledger.
               </p>
             </div>
 
-            <div className="bg-[#060b0e] p-4 rounded-xl border border-white/[0.07] text-left space-y-2 text-xs">
+            <div className="bg-[#060b0e] p-3.5 rounded-xl border border-white/[0.07] text-left space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-400 gap-2">
                 <span>Market</span>
                 <span className="font-semibold text-white truncate max-w-[210px]">
@@ -239,7 +250,7 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
                   {successData.amount.toLocaleString()}
                 </span>
               </div>
-              <div className="flex justify-between text-slate-300 pt-2 border-t border-white/[0.07]">
+              <div className="flex justify-between text-slate-300 pt-1.5 border-t border-white/[0.07]">
                 <span className="font-semibold text-[#14e071]">Potential Return</span>
                 <span className="font-mono-numbers font-black text-[#14e071] text-sm">
                   {successData.payout.toLocaleString()} coins
@@ -247,14 +258,16 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 pt-1">
               <button
+                type="button"
                 onClick={onClose}
                 className="flex-1 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 font-semibold text-xs transition cursor-pointer"
               >
                 Done
               </button>
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onSuccessViewHistory();
@@ -267,89 +280,52 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
             </div>
           </motion.div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 space-y-4">
-            {/* Screen 2 Category Hero Banner */}
-            {heroBanner && !imgFailed && (
-              <div className="relative h-28 rounded-xl overflow-hidden border border-white/[0.08]">
-                <img
-                  src={heroBanner}
-                  alt={prediction.category}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgFailed(true)}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0a1116] via-black/30 to-transparent" />
-                <span
-                  className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
-                    isBettingOpen
-                      ? 'bg-[#14e071] text-[#04130b]'
-                      : 'bg-amber-400 text-[#1a1102]'
-                  }`}
-                >
-                  {isBettingOpen ? 'Live' : isExpired ? 'Auto-Paused' : 'Paused'}
-                </span>
-              </div>
-            )}
-
-            {/* Question & Context */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                  {prediction.category === 'Movies' ? (
-                    <Film className="w-3.5 h-3.5 text-purple-400" />
-                  ) : prediction.category === 'Cricket' ? (
-                    <Trophy className="w-3.5 h-3.5 text-[#14e071]" />
-                  ) : (
-                    <Activity className="w-3.5 h-3.5 text-sky-400" />
-                  )}
-                  {prediction.subtitle || prediction.category}
-                </span>
-                <span className="font-mono-numbers">
-                  {closeDate.toLocaleDateString([], { month: 'short', day: 'numeric' })},{' '}
-                  {closeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </div>
-
-              <h4 className="font-black text-base text-white leading-snug">{prediction.title}</h4>
+          <form onSubmit={handleSubmit} className="p-3.5 sm:p-4 space-y-2.5 overflow-y-auto">
+            {/* Market Question */}
+            <div className="space-y-0.5">
+              <h4 className="font-black text-sm sm:text-[15px] text-white leading-snug line-clamp-2">
+                {prediction.title}
+              </h4>
               {prediction.description && (
-                <p className="text-xs text-slate-400 leading-relaxed">{prediction.description}</p>
+                <p className="text-[11px] text-slate-400 leading-snug line-clamp-1" title={prediction.description}>
+                  {prediction.description}
+                </p>
               )}
             </div>
 
             {isPausedOrClosed && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
-                <div>
-                  <div className="font-bold">Betting Automatically Paused</div>
-                  <div className="text-[11px] text-amber-200/85 mt-0.5">
-                    {isExpired
-                      ? 'The market closing date and time has passed. New predictions are locked.'
-                      : 'This market is currently paused by the administrator.'}
-                  </div>
-                </div>
+              <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[11px] flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>
+                  {isExpired
+                    ? 'Closing time passed — new predictions are locked.'
+                    : 'This market is currently paused by the administrator.'}
+                </span>
               </div>
             )}
 
-            {/* Screen 2 Big YES / NO Selector Cards */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Compact Single-Row YES / NO Selector Buttons */}
+            <div className="grid grid-cols-2 gap-2.5">
               <motion.button
                 type="button"
                 disabled={isPausedOrClosed}
                 whileTap={{ scale: isPausedOrClosed ? 1 : 0.97 }}
                 onClick={() => setChoice('YES')}
-                className={`py-3.5 px-4 rounded-xl border font-bold flex flex-col items-center justify-center gap-1 transition ${
+                className={`py-2.5 px-3 rounded-xl border font-bold flex items-center justify-between gap-2 transition ${
                   isPausedOrClosed ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                 } ${
                   choice === 'YES'
-                    ? 'border-[#14e071] bg-gradient-to-b from-emerald-950/80 to-emerald-950/35 text-white shadow-[0_0_24px_-8px_rgba(20,224,113,0.65)]'
+                    ? 'border-[#14e071] bg-gradient-to-b from-emerald-950/85 to-emerald-950/40 text-white shadow-[0_0_20px_-8px_rgba(20,224,113,0.7)]'
                     : 'border-white/[0.08] bg-[#0e171e] text-slate-400 hover:border-emerald-500/40'
                 }`}
               >
-                <CheckCircle2
-                  className={`w-5 h-5 ${choice === 'YES' ? 'text-[#14e071]' : 'text-slate-500'}`}
-                />
-                <span className="text-xs tracking-wide uppercase">YES</span>
-                <span className="font-mono-numbers text-base font-black text-white">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 ${choice === 'YES' ? 'text-[#14e071]' : 'text-slate-500'}`}
+                  />
+                  <span className="text-xs font-black tracking-wide uppercase">YES</span>
+                </span>
+                <span className="font-mono-numbers text-sm sm:text-base font-black text-white">
                   {prediction.yesOdds.toFixed(2)}x
                 </span>
               </motion.button>
@@ -359,65 +335,61 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
                 disabled={isPausedOrClosed}
                 whileTap={{ scale: isPausedOrClosed ? 1 : 0.97 }}
                 onClick={() => setChoice('NO')}
-                className={`py-3.5 px-4 rounded-xl border font-bold flex flex-col items-center justify-center gap-1 transition ${
+                className={`py-2.5 px-3 rounded-xl border font-bold flex items-center justify-between gap-2 transition ${
                   isPausedOrClosed ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                 } ${
                   choice === 'NO'
-                    ? 'border-rose-500 bg-gradient-to-b from-rose-950/80 to-rose-950/35 text-white shadow-[0_0_24px_-8px_rgba(244,63,94,0.6)]'
+                    ? 'border-rose-500 bg-gradient-to-b from-rose-950/85 to-rose-950/40 text-white shadow-[0_0_20px_-8px_rgba(244,63,94,0.65)]'
                     : 'border-white/[0.08] bg-[#0e171e] text-slate-400 hover:border-rose-500/40'
                 }`}
               >
-                <XCircle
-                  className={`w-5 h-5 ${choice === 'NO' ? 'text-rose-400' : 'text-slate-500'}`}
-                />
-                <span className="text-xs tracking-wide uppercase">NO</span>
-                <span className="font-mono-numbers text-base font-black text-white">
+                <span className="flex items-center gap-1.5">
+                  <XCircle
+                    className={`w-4 h-4 shrink-0 ${choice === 'NO' ? 'text-rose-400' : 'text-slate-500'}`}
+                  />
+                  <span className="text-xs font-black tracking-wide uppercase">NO</span>
+                </span>
+                <span className="font-mono-numbers text-sm sm:text-base font-black text-white">
                   {prediction.noOdds.toFixed(2)}x
                 </span>
               </motion.button>
             </div>
 
-            {/* Closes In & Total Pool Info Bar (Screen 2 style) */}
-            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#070c10] border border-white/[0.07] text-xs">
-              <div className="flex items-center gap-2">
-                <Clock className={`w-4 h-4 shrink-0 ${isExpired ? 'text-amber-400' : 'text-slate-400'}`} />
-                <div>
-                  <div className="text-[10px] text-slate-500">Closes At</div>
-                  <div className="font-mono-numbers font-semibold text-slate-200 text-[11px]">
-                    {closeDate.toLocaleDateString([], { month: 'short', day: 'numeric' })},{' '}
-                    {closeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </div>
-                  <div className={`font-mono-numbers text-[10px] font-semibold ${isExpired ? 'text-amber-400' : 'text-[#14e071]'}`}>
-                    {countdownText}
-                  </div>
-                </div>
+            {/* Single-Line Closes In & Total Pool Bar */}
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#070c10] border border-white/[0.07] text-[11px]">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Clock className={`w-3.5 h-3.5 shrink-0 ${isExpired ? 'text-amber-400' : 'text-[#14e071]'}`} />
+                <span className={`font-mono-numbers font-semibold truncate ${isExpired ? 'text-amber-400' : 'text-slate-200'}`}>
+                  {countdownText}
+                </span>
+                <span className="text-slate-500 hidden sm:inline">
+                  ({closeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                </span>
               </div>
-              <div className="flex items-center gap-2 border-l border-white/[0.07] pl-3">
-                <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
-                <div>
-                  <div className="text-[10px] text-slate-500">Total Pool</div>
-                  <div className="font-mono-numbers font-bold text-amber-400 text-[11px]">
-                    {totalPool.toLocaleString()} coins
-                  </div>
-                </div>
+              <div className="flex items-center gap-1.5 shrink-0 border-l border-white/[0.08] pl-2.5">
+                <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="font-mono-numbers font-bold text-amber-400">
+                  {totalPool.toLocaleString()}
+                </span>
               </div>
             </div>
 
-            {/* Enter Amount & Quick Chips */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center text-xs">
+            {/* Enter Amount & Single-Row Quick Chips (16px font prevents mobile auto-zoom) */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center text-[11px]">
                 <label className="text-slate-300 font-semibold">
-                  Enter Amount ({prediction.minBet.toLocaleString()}–{prediction.maxBet.toLocaleString()})
+                  Stake ({prediction.minBet.toLocaleString()}–{prediction.maxBet.toLocaleString()})
                 </label>
-                <span className="text-slate-400 font-mono-numbers text-[11px]">
-                  Balance: <strong className="text-[#14e071]">{userCoins.toLocaleString()}</strong>
+                <span className="text-slate-400 font-mono-numbers">
+                  Bal: <strong className="text-[#14e071]">{userCoins.toLocaleString()}</strong>
                 </span>
               </div>
 
               <div className="relative">
-                <Coins className="w-4 h-4 text-amber-400 absolute left-3.5 top-3.5" />
+                <Coins className="w-4 h-4 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="number"
+                  inputMode="numeric"
                   disabled={isPausedOrClosed}
                   min={prediction.minBet}
                   max={prediction.maxBet}
@@ -426,31 +398,36 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
                     setAmount(Number(e.target.value));
                     setErrorMsg('');
                   }}
-                  className="w-full bg-[#060b0e] border border-white/[0.12] focus:border-[#14e071] disabled:opacity-50 rounded-xl pl-10 pr-16 py-3 font-mono-numbers text-base font-bold text-white outline-none transition"
+                  className="w-full bg-[#060b0e] border border-white/[0.14] focus:border-[#14e071] disabled:opacity-50 rounded-xl pl-9 pr-14 py-2 font-mono-numbers text-base font-bold text-white outline-none transition"
                   placeholder={String(prediction.minBet)}
                 />
-                <span className="absolute right-3.5 top-3.5 text-slate-500 font-bold text-[11px] uppercase">
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-[10px] uppercase">
                   Coins
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {[500, 1000, 5000, 10000].map(val => (
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  { val: 500, label: '+500' },
+                  { val: 1000, label: '+1K' },
+                  { val: 5000, label: '+5K' },
+                  { val: 10000, label: '+10K' }
+                ].map(item => (
                   <button
-                    key={val}
+                    key={item.val}
                     type="button"
                     disabled={isPausedOrClosed}
-                    onClick={() => handleQuickAdd(val)}
-                    className="flex-1 py-1.5 px-2 rounded-lg bg-[#111b22] hover:bg-[#16242d] disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-xs font-mono-numbers font-semibold border border-white/[0.08] transition cursor-pointer"
+                    onClick={() => handleQuickAdd(item.val)}
+                    className="py-1.5 px-1 rounded-lg bg-[#111b22] hover:bg-[#16242d] disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-[11px] font-mono-numbers font-semibold border border-white/[0.08] transition cursor-pointer text-center"
                   >
-                    +{val.toLocaleString()}
+                    {item.label}
                   </button>
                 ))}
                 <button
                   type="button"
                   disabled={isPausedOrClosed}
                   onClick={handleSetMax}
-                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#111b22] hover:bg-emerald-500/15 disabled:opacity-50 disabled:cursor-not-allowed text-[#14e071] text-xs font-bold border border-emerald-500/30 transition cursor-pointer"
+                  className="py-1.5 px-1 rounded-lg bg-[#111b22] hover:bg-emerald-500/15 disabled:opacity-50 disabled:cursor-not-allowed text-[#14e071] text-[11px] font-bold border border-emerald-500/30 transition cursor-pointer text-center"
                 >
                   Max
                 </button>
@@ -458,17 +435,17 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
             </div>
 
             {errorMsg && (
-              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+              <div className="px-2.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
             {isInsufficient && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs text-amber-300">
-                <div className="flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
-                  <span>Low balance ({userCoins} coins)</span>
+              <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2 text-[11px] text-amber-300">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                  <span className="truncate">Low balance ({userCoins.toLocaleString()} coins)</span>
                 </div>
                 <button
                   type="button"
@@ -476,7 +453,7 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
                     onClose();
                     onOpenDeposit();
                   }}
-                  className="px-2.5 py-1 apex-glow-btn font-bold rounded-lg transition cursor-pointer"
+                  className="px-2.5 py-1 apex-glow-btn font-bold rounded-lg transition cursor-pointer shrink-0"
                 >
                   Deposit
                 </button>
@@ -484,7 +461,7 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
             )}
 
             {/* Potential Payout Row */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#070c10] border border-white/[0.07] text-xs">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070c10] border border-white/[0.07] text-xs">
               <span className="text-slate-400">
                 Return ({odds.toFixed(2)}x · +{potentialProfit > 0 ? potentialProfit.toLocaleString() : 0})
               </span>
@@ -493,7 +470,7 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
               </span>
             </div>
 
-            {/* Full-Width Primary CTA Button (Screen 2 style) */}
+            {/* Primary CTA Button */}
             <motion.button
               type="submit"
               whileTap={{ scale: isPausedOrClosed ? 1 : 0.98 }}
@@ -504,18 +481,18 @@ export const BetSlipModal: React.FC<BetSlipModalProps> = ({
                 amount < prediction.minBet ||
                 amount > prediction.maxBet
               }
-              className="w-full py-3 rounded-xl apex-glow-btn disabled:opacity-50 disabled:cursor-not-allowed font-black text-sm tracking-wide transition cursor-pointer"
+              className="w-full py-2.5 rounded-xl apex-glow-btn disabled:opacity-50 disabled:cursor-not-allowed font-black text-sm tracking-wide transition cursor-pointer"
             >
               {isSubmitting
                 ? 'Placing Prediction...'
                 : isPausedOrClosed
                   ? 'Betting Paused · Market Closed'
-                  : `Place Prediction (${choice} · ${amount} Coins)`}
+                  : `Place Prediction (${choice} · ${amount.toLocaleString()} Coins)`}
             </motion.button>
 
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-              <span>100% Secure &amp; Fair Play</span>
+            <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-500">
+              <ShieldCheck className="w-3 h-3 text-slate-400" />
+              <span>100% Secure &amp; Instant Coin Settlement</span>
             </div>
           </form>
         )}

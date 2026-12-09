@@ -294,19 +294,19 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
               exit={{ opacity: 0, y: 20, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={e => e.stopPropagation()}
-              className="w-full sm:max-w-lg bg-[#0a1116] border border-[#14e071]/35 rounded-t-2xl sm:rounded-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.95)] flex flex-col max-h-[90vh] overflow-hidden"
+              className="w-full sm:max-w-lg bg-[#0a1116] border border-[#14e071]/35 rounded-t-2xl sm:rounded-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.95)] flex flex-col max-h-[92dvh] overflow-hidden"
             >
               {/* Drawer Header */}
-              <div className="px-5 py-3.5 border-b border-white/[0.08] bg-[#080e13] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#14e071]/15 border border-[#14e071]/40 text-[#14e071] flex items-center justify-center">
-                    <Layers className="w-4 h-4" />
+              <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#080e13] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-[#14e071]/15 border border-[#14e071]/40 text-[#14e071] flex items-center justify-center">
+                    <Layers className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <h3 className="font-black text-sm text-white leading-tight">
+                    <h3 className="font-black text-xs sm:text-sm text-white leading-tight">
                       Bet Builder Combo
                     </h3>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[10px] text-slate-400">
                       Multiply odds across 2–10 predictions
                     </p>
                   </div>
@@ -317,9 +317,9 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                     <button
                       type="button"
                       onClick={clearBuilder}
-                      className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-rose-500/15 text-[11px] font-semibold text-slate-300 hover:text-rose-300 transition cursor-pointer"
+                      className="px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/15 text-[11px] font-semibold text-slate-300 hover:text-rose-300 transition cursor-pointer"
                     >
-                      Clear All
+                      Clear
                     </button>
                   )}
                   <button
@@ -328,7 +328,7 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                       if (successData) setSuccessData(null);
                       setIsOpen(false);
                     }}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
                   >
                     <ChevronDown className="w-4 h-4 sm:hidden" />
                     <X className="w-4 h-4 hidden sm:block" />
@@ -337,21 +337,21 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
               </div>
 
               {successData ? (
-                <div className="p-6 text-center space-y-4 overflow-y-auto">
-                  <div className="w-16 h-16 rounded-full bg-emerald-500/15 border-2 border-[#14e071]/50 text-[#14e071] mx-auto flex items-center justify-center">
-                    <CheckCircle2 className="w-9 h-9" />
+                <div className="p-5 text-center space-y-3.5 overflow-y-auto">
+                  <div className="w-14 h-14 rounded-full bg-emerald-500/15 border-2 border-[#14e071]/50 text-[#14e071] mx-auto flex items-center justify-center">
+                    <CheckCircle2 className="w-8 h-8" />
                   </div>
 
                   <div>
-                    <h4 className="text-xl font-black text-white">
+                    <h4 className="text-lg font-black text-white">
                       {successData.legCount > 1 ? 'Bet Builder Combo Placed!' : 'Prediction Confirmed!'}
                     </h4>
-                    <p className="text-xs text-slate-400 mt-1">
+                    <p className="text-xs text-slate-400 mt-0.5">
                       All {successData.legCount} {successData.legCount > 1 ? 'legs are' : 'leg is'} locked on the ledger.
                     </p>
                   </div>
 
-                  <div className="bg-[#060b0e] p-4 rounded-xl border border-white/[0.07] text-left space-y-2 text-xs">
+                  <div className="bg-[#060b0e] p-3.5 rounded-xl border border-white/[0.07] text-left space-y-1.5 text-xs">
                     <div className="flex justify-between text-slate-400">
                       <span>Selections</span>
                       <span className="font-bold text-white font-mono-numbers">
@@ -370,7 +370,7 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                         {successData.amount.toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex justify-between text-slate-300 pt-2 border-t border-white/[0.07]">
+                    <div className="flex justify-between text-slate-300 pt-1.5 border-t border-white/[0.07]">
                       <span className="font-semibold text-[#14e071]">Potential Return</span>
                       <span className="font-mono-numbers font-black text-[#14e071] text-sm">
                         {successData.payout.toLocaleString()} coins
@@ -378,7 +378,7 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex gap-2 pt-2">
+                  <div className="flex gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -404,10 +404,10 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleSubmitCombo} className="flex-1 overflow-y-auto p-5 space-y-4">
-                  {/* Legs List */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
+                <form onSubmit={handleSubmitCombo} className="flex-1 flex flex-col min-h-0 p-3.5 sm:p-4 space-y-2.5">
+                  {/* Legs Header & Scrollable Compact Legs List */}
+                  <div className="space-y-1.5 min-h-0">
+                    <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-slate-300">
                         Selected Legs ({liveLegs.length}/10)
                       </span>
@@ -419,92 +419,84 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                         }}
                         className="text-[#14e071] hover:text-emerald-300 font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add More Markets
+                        <Plus className="w-3 h-3" />
+                        Add Market
                       </button>
                     </div>
 
-                    {liveLegs.map((leg, idx) => (
-                      <div
-                        key={leg.prediction.id}
-                        className={`p-3 rounded-xl border text-xs flex items-start justify-between gap-3 ${
-                          leg.isOpen
-                            ? 'bg-[#070d11] border-white/[0.08]'
-                            : 'bg-amber-950/20 border-amber-500/40'
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                            <span className="font-mono-numbers text-slate-500">#{idx + 1}</span>
-                            <span>{leg.prediction.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="truncate">{leg.prediction.subtitle || 'Market'}</span>
-                          </div>
-                          <div className="font-semibold text-white leading-snug">
-                            {leg.prediction.title}
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px] font-mono-numbers">
-                            <span
-                              className={`font-black ${
-                                leg.choice === 'YES' ? 'text-[#14e071]' : 'text-rose-400'
-                              }`}
-                            >
-                              Pick: {leg.choice}
-                            </span>
-                            <span className="text-slate-500">·</span>
-                            <span className="font-bold text-white">{leg.odds.toFixed(2)}x</span>
-                            {!leg.isOpen && (
-                              <span className="text-amber-400 font-semibold">· Market Paused/Closed</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => removeBuilderLeg(leg.prediction.id)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0 cursor-pointer"
-                          title="Remove leg"
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto pr-0.5">
+                      {liveLegs.map((leg, idx) => (
+                        <div
+                          key={leg.prediction.id}
+                          className={`px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                            leg.isOpen
+                              ? 'bg-[#070d11] border-white/[0.08]'
+                              : 'bg-amber-950/20 border-amber-500/40'
+                          }`}
                         >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
+                          <div className="min-w-0">
+                            <div className="font-semibold text-white text-[11px] leading-snug truncate">
+                              <span className="font-mono-numbers text-slate-500 mr-1">#{idx + 1}</span>
+                              {leg.prediction.title}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[10px] font-mono-numbers mt-0.5">
+                              <span
+                                className={`font-black ${
+                                  leg.choice === 'YES' ? 'text-[#14e071]' : 'text-rose-400'
+                                }`}
+                              >
+                                {leg.choice}
+                              </span>
+                              <span className="text-slate-500">·</span>
+                              <span className="font-bold text-white">{leg.odds.toFixed(2)}x</span>
+                              {!leg.isOpen && (
+                                <span className="text-amber-400 font-semibold">· Paused</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => removeBuilderLeg(leg.prediction.id)}
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0 cursor-pointer"
+                            title="Remove leg"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
-                  {/* Odds Multiplication Breakdown */}
-                  <div className="p-3.5 rounded-xl bg-[#070d11] border border-[#14e071]/30 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-300 font-semibold">Combined Odds Multiplier</span>
-                      <span className="font-mono-numbers text-lg font-black text-[#14e071]">
-                        {combinedOdds.toFixed(2)}x
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono-numbers break-words">
-                      {liveLegs.map(l => `${l.odds.toFixed(2)}x`).join(' × ')} ={' '}
-                      <strong className="text-white">{combinedOdds.toFixed(2)}x</strong>
-                    </div>
-                    {liveLegs.length === 1 && (
-                      <div className="text-[11px] text-amber-300 pt-1">
-                        Add at least 1 more prediction to combine and multiply your odds, or place as a single pick below.
+                  {/* Compact Combined Odds Strip */}
+                  <div className="px-3 py-2 rounded-xl bg-[#070d11] border border-[#14e071]/30 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-slate-300 font-semibold">Combined Odds</div>
+                      <div className="text-[10px] text-slate-400 font-mono-numbers truncate">
+                        {liveLegs.map(l => `${l.odds.toFixed(2)}x`).join(' × ')}
                       </div>
-                    )}
+                    </div>
+                    <span className="font-mono-numbers text-base font-black text-[#14e071] shrink-0">
+                      {combinedOdds.toFixed(2)}x
+                    </span>
                   </div>
 
-                  {/* Stake Input */}
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center text-xs">
+                  {/* Stake Input + Single-Row Quick Chips */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center text-[11px]">
                       <label className="text-slate-300 font-semibold">
-                        Combo Stake ({requiredMin.toLocaleString()}–{Math.max(requiredMin, allowedMax).toLocaleString()} coins)
+                        Stake ({requiredMin.toLocaleString()}–{Math.max(requiredMin, allowedMax).toLocaleString()})
                       </label>
-                      <span className="text-slate-400 font-mono-numbers text-[11px]">
-                        Balance: <strong className="text-[#14e071]">{userCoins.toLocaleString()}</strong>
+                      <span className="text-slate-400 font-mono-numbers">
+                        Bal: <strong className="text-[#14e071]">{userCoins.toLocaleString()}</strong>
                       </span>
                     </div>
 
                     <div className="relative">
-                      <Coins className="w-4 h-4 text-amber-400 absolute left-3.5 top-3.5" />
+                      <Coins className="w-4 h-4 text-amber-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="number"
+                        inputMode="numeric"
                         min={requiredMin}
                         max={Math.max(requiredMin, allowedMax)}
                         value={amount || ''}
@@ -512,29 +504,34 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                           setAmount(Number(e.target.value));
                           setErrorMsg('');
                         }}
-                        className="w-full bg-[#060b0e] border border-white/[0.12] focus:border-[#14e071] rounded-xl pl-10 pr-16 py-3 font-mono-numbers text-base font-bold text-white outline-none transition"
+                        className="w-full bg-[#060b0e] border border-white/[0.14] focus:border-[#14e071] rounded-xl pl-9 pr-14 py-2 font-mono-numbers text-base font-bold text-white outline-none transition"
                         placeholder={String(requiredMin)}
                       />
-                      <span className="absolute right-3.5 top-3.5 text-slate-500 font-bold text-[11px] uppercase">
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-[10px] uppercase">
                         Coins
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {[500, 1000, 5000, 10000].map(val => (
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { val: 500, label: '+500' },
+                        { val: 1000, label: '+1K' },
+                        { val: 5000, label: '+5K' },
+                        { val: 10000, label: '+10K' }
+                      ].map(item => (
                         <button
-                          key={val}
+                          key={item.val}
                           type="button"
-                          onClick={() => handleQuickAdd(val)}
-                          className="flex-1 py-1.5 px-2 rounded-lg bg-[#111b22] hover:bg-[#16242d] text-slate-200 text-xs font-mono-numbers font-semibold border border-white/[0.08] transition cursor-pointer"
+                          onClick={() => handleQuickAdd(item.val)}
+                          className="py-1.5 px-1 rounded-lg bg-[#111b22] hover:bg-[#16242d] text-slate-200 text-[11px] font-mono-numbers font-semibold border border-white/[0.08] transition cursor-pointer text-center"
                         >
-                          +{val.toLocaleString()}
+                          {item.label}
                         </button>
                       ))}
                       <button
                         type="button"
                         onClick={handleSetMax}
-                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#111b22] hover:bg-emerald-500/15 text-[#14e071] text-xs font-bold border border-emerald-500/30 transition cursor-pointer"
+                        className="py-1.5 px-1 rounded-lg bg-[#111b22] hover:bg-emerald-500/15 text-[#14e071] text-[11px] font-bold border border-emerald-500/30 transition cursor-pointer text-center"
                       >
                         Max
                       </button>
@@ -542,17 +539,17 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                   </div>
 
                   {errorMsg && (
-                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <div className="px-2.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>{errorMsg}</span>
                     </div>
                   )}
 
                   {isInsufficient && (
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs text-amber-300">
-                      <div className="flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
-                        <span>Low balance ({userCoins.toLocaleString()} coins)</span>
+                    <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-[11px] text-amber-300">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                        <span className="truncate">Low balance ({userCoins.toLocaleString()})</span>
                       </div>
                       <button
                         type="button"
@@ -560,7 +557,7 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                           setIsOpen(false);
                           onOpenDeposit();
                         }}
-                        className="px-2.5 py-1 apex-glow-btn font-bold rounded-lg transition cursor-pointer"
+                        className="px-2.5 py-1 apex-glow-btn font-bold rounded-lg transition cursor-pointer shrink-0"
                       >
                         Deposit
                       </button>
@@ -568,7 +565,7 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                   )}
 
                   {/* Potential Return Summary */}
-                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#070c10] border border-white/[0.07] text-xs">
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#070c10] border border-white/[0.07] text-xs">
                     <span className="text-slate-400">
                       Return ({combinedOdds.toFixed(2)}x · +{potentialProfit.toLocaleString()})
                     </span>
@@ -582,38 +579,38 @@ export const BetBuilderBar: React.FC<BetBuilderBarProps> = ({
                     <button
                       type="submit"
                       disabled={isSubmitting || !canSubmitCombo}
-                      className="w-full py-3 rounded-xl apex-glow-btn disabled:opacity-50 disabled:cursor-not-allowed font-black text-sm tracking-wide transition cursor-pointer"
+                      className="w-full py-2.5 rounded-xl apex-glow-btn disabled:opacity-50 disabled:cursor-not-allowed font-black text-sm tracking-wide transition cursor-pointer"
                     >
                       {isSubmitting
                         ? 'Placing Bet Builder...'
                         : `Place ${liveLegs.length}-Leg Bet Builder (${combinedOdds.toFixed(2)}x)`}
                     </button>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           setIsOpen(false);
                           onGoToMarkets();
                         }}
-                        className="py-3 rounded-xl apex-glow-btn font-bold text-xs cursor-pointer"
+                        className="py-2.5 rounded-xl apex-glow-btn font-bold text-xs cursor-pointer"
                       >
-                        + Add Another Prediction
+                        + Add Leg
                       </button>
                       <button
                         type="button"
                         disabled={isSubmitting || hasClosedLeg || isInsufficient}
                         onClick={handlePlaceAsSingle}
-                        className="py-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50 text-slate-200 font-semibold text-xs transition cursor-pointer"
+                        className="py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50 text-slate-200 font-semibold text-xs transition cursor-pointer"
                       >
                         {isSubmitting ? 'Placing...' : `Place Single (${liveLegs[0]?.odds.toFixed(2)}x)`}
                       </button>
                     </div>
                   )}
 
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-                    <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-                    <span>All legs must win for combo payout · Voided legs rescale to 1.00x</span>
+                  <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-500">
+                    <ShieldCheck className="w-3 h-3 text-slate-400" />
+                    <span>All legs must win for combo payout</span>
                   </div>
                 </form>
               )}

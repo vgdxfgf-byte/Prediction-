@@ -10,6 +10,15 @@
     --apex-emerald-glow: rgba(20, 224, 113, 0.28);
   }
 
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: #060b0e;
