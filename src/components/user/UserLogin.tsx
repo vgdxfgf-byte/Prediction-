@@ -17,7 +17,7 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { WhatsAppSupportButton } from '../common/WhatsAppSupportButton';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { NewIdChatModal, loadStoredChatSession } from './NewIdChatModal';
 import { subscribeIdChatThread } from '../../services/firestoreService';
 import type { IdChatThread } from '../../types';
@@ -748,7 +748,7 @@ export const UserLogin: React.FC<UserLoginProps> = ({ onGoToAdmin }) => {
               )}
             </motion.button>
 
-            <WhatsAppSupportButton variant="login" />
+            <PWAInstallButton variant="login" />
           </div>
         </div>
 

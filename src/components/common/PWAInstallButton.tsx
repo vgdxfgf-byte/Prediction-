@@ -3,7 +3,7 @@ import { Download, Smartphone, Share, PlusSquare, Monitor, X, CheckCircle2 } fro
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'header' | 'menu';
+  variant?: 'header' | 'menu' | 'banner' | 'login' | 'dashboard';
   onAfterClick?: () => void;
 }
 
@@ -38,7 +38,53 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   return (
     <>
-      {variant === 'menu' ? (
+      {variant === 'login' ? (
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          disabled={installing}
+          className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-[#14e071]/40 text-[#14e071] font-bold text-xs flex items-center justify-center gap-2 transition shadow-sm cursor-pointer disabled:opacity-60"
+        >
+          <Download className="w-4 h-4 shrink-0" />
+          <span>{installing ? 'Installing App...' : 'Install App'}</span>
+        </button>
+      ) : variant === 'dashboard' ? (
+        <button
+          type="button"
+          onClick={() => void handleClick()}
+          disabled={installing}
+          className="flex-1 md:flex-none px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-[#14e071] border border-[#14e071]/40 font-semibold text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-60"
+        >
+          <Download className="w-4 h-4 shrink-0" />
+          <span>{installing ? 'Installing...' : 'Install App'}</span>
+        </button>
+      ) : variant === 'banner' ? (
+        <div className="rounded-2xl bg-gradient-to-r from-[#0a1c16] via-[#0b181c] to-[#0a161d] border border-[#14e071]/35 px-4 py-3 flex items-center justify-between gap-3 shadow-[0_12px_30px_-14px_rgba(20,224,113,0.45)]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#16f27b] to-[#0bb55a] flex items-center justify-center shrink-0 shadow-[0_0_18px_-4px_rgba(20,224,113,0.7)]">
+              <Smartphone className="w-5 h-5 text-[#04130b] stroke-[2.3]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black text-white leading-tight truncate">
+                Install ApexPredict App
+              </div>
+              <div className="text-[11px] text-slate-300 leading-snug truncate">
+                One-tap launch &amp; full-screen experience on Phone &amp; Laptop
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleClick()}
+            disabled={installing}
+            className="px-3.5 py-2 rounded-xl apex-glow-btn disabled:opacity-60 font-black text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{installing ? 'Installing...' : 'Install App'}</span>
+          </button>
+        </div>
+      ) : variant === 'menu' ? (
         <button
           type="button"
           onClick={() => void handleClick()}

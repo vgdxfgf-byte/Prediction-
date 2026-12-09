@@ -31,7 +31,7 @@ import {
   X,
   Layers
 } from 'lucide-react';
-import { WhatsAppSupportButton } from '../common/WhatsAppSupportButton';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import {
   isMarketBettingOpen,
   formatCountdownToClose
@@ -338,7 +338,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 Withdraw
               </motion.button>
 
-              <WhatsAppSupportButton username={currentUser.username} variant="dashboard" />
+              <PWAInstallButton variant="dashboard" />
 
               {onOpenIdChat && (
                 <motion.button
