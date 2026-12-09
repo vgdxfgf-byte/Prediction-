@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   Coins,
   ShieldCheck,
@@ -235,6 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Zone 3: Right Action Area */}
             <div className="flex items-center gap-2.5 shrink-0">
+              <PWAInstallButton variant="header" />
               {activePortal === 'user' && currentUser && (
                 <>
                   {builderSelections.length > 0 && onOpenBetBuilder && (
@@ -385,6 +387,10 @@ export const Header: React.FC<HeaderProps> = ({
                             <UserIcon className="w-4 h-4 text-slate-400" />
                             Profile & Password
                           </button>
+                          <PWAInstallButton
+                            variant="menu"
+                            onAfterClick={() => setShowUserDropdown(false)}
+                          />
                         </div>
 
                         <div className="pt-1 border-t border-white/[0.07]">

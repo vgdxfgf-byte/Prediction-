@@ -9,6 +9,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/common/Header';
 import { BetSlipModal } from './components/common/BetSlipModal';
 import { BetBuilderBar } from './components/common/BetBuilderBar';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 import {
   getUserSupportChatId,
   extractIssuedChatIdFromNotes,
@@ -664,6 +665,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AppProvider>
         <MainAppContent />
+        <OfflineIndicator />
       </AppProvider>
     </MotionConfig>
   );

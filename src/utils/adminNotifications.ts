@@ -18,8 +18,11 @@ export function registerAdminNotificationSW(): Promise<ServiceWorkerRegistration
   }
   if (!swRegistrationPromise) {
     swRegistrationPromise = navigator.serviceWorker
-      .register('/sw-notify.js', { scope: '/' })
-      .then(reg => reg)
+      .getRegistration('/')
+      .then(existing => {
+        if (existing) return existing;
+        return navigator.serviceWorker.register('/sw-notify.js', { scope: '/' });
+      })
       .catch(() => null);
   }
   return swRegistrationPromise;
