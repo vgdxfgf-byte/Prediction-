@@ -927,14 +927,24 @@ async function startServer() {
     const rawMax = Number(data.maxBet);
     const minBet = !Number.isFinite(rawMin) || rawMin < 500 ? 500 : Math.min(99999, rawMin);
     const maxBet = !Number.isFinite(rawMax) || rawMax <= minBet || rawMax > 100000 ? 100000 : rawMax;
+    const rawYesOdds = Number(data.yesOdds);
+    const rawNoOdds = Number(data.noOdds);
+    const yesOdds =
+      Number.isFinite(rawYesOdds) && rawYesOdds > 1
+        ? Math.round(Math.min(50, Math.max(1.01, rawYesOdds)) * 100) / 100
+        : 1.8;
+    const noOdds =
+      Number.isFinite(rawNoOdds) && rawNoOdds > 1
+        ? Math.round(Math.min(50, Math.max(1.01, rawNoOdds)) * 100) / 100
+        : 1.8;
 
     const newPred: Prediction = {
       id: `pred_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       title: data.title.trim(),
       subtitle: typeof data.subtitle === 'string' ? data.subtitle.trim() : '',
       category: data.category || 'Sports',
-      yesOdds: 1.8,
-      noOdds: 1.8,
+      yesOdds,
+      noOdds,
       minBet,
       maxBet,
       closingTime: data.closingTime || new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
@@ -964,8 +974,18 @@ async function startServer() {
     if (typeof data.title === 'string' && data.title.trim()) pred.title = data.title.trim();
     if (typeof data.subtitle === 'string') pred.subtitle = data.subtitle.trim();
     if (data.category) pred.category = data.category;
-    if (data.yesOdds !== undefined) pred.yesOdds = 1.8;
-    if (data.noOdds !== undefined) pred.noOdds = 1.8;
+    if (data.yesOdds !== undefined) {
+      const nextYes = Number(data.yesOdds);
+      if (Number.isFinite(nextYes) && nextYes > 1) {
+        pred.yesOdds = Math.round(Math.min(50, Math.max(1.01, nextYes)) * 100) / 100;
+      }
+    }
+    if (data.noOdds !== undefined) {
+      const nextNo = Number(data.noOdds);
+      if (Number.isFinite(nextNo) && nextNo > 1) {
+        pred.noOdds = Math.round(Math.min(50, Math.max(1.01, nextNo)) * 100) / 100;
+      }
+    }
     if (data.minBet !== undefined) {
       const nextMin = Number(data.minBet);
       if (Number.isFinite(nextMin)) pred.minBet = Math.max(500, Math.min(99999, nextMin));

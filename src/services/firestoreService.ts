@@ -233,17 +233,22 @@ export function normalizeBetLimits(minVal: unknown, maxVal: unknown): { minBet: 
   return { minBet, maxBet };
 }
 
+export function normalizeOdds(val: unknown, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 1) return fallback;
+  return Math.round(Math.min(50, Math.max(1.01, num)) * 100) / 100;
+}
+
 function mapPredictionDoc(id: string, data: Record<string, unknown>): Prediction {
   const { minBet, maxBet } = normalizeBetLimits(data.minBet, data.maxBet);
   const status = (data.status as PredictionStatus) || 'open';
-  const isSettled = status === 'settled';
   return {
     id: String(data.id || id),
     title: String(data.title || ''),
     subtitle: String(data.subtitle || ''),
     category: data.category as Prediction['category'],
-    yesOdds: isSettled ? Number(data.yesOdds ?? DEFAULT_YES_ODDS) : DEFAULT_YES_ODDS,
-    noOdds: isSettled ? Number(data.noOdds ?? DEFAULT_NO_ODDS) : DEFAULT_NO_ODDS,
+    yesOdds: normalizeOdds(data.yesOdds, DEFAULT_YES_ODDS),
+    noOdds: normalizeOdds(data.noOdds, DEFAULT_NO_ODDS),
     minBet,
     maxBet,
     closingTime: String(data.closingTime || new Date().toISOString()),
@@ -651,33 +656,22 @@ export async function seedInitialFirestoreIfNeeded(): Promise<void> {
   }
 
   // Upgrade any existing Firestore prediction documents with legacy limits to 500–100,000
-  // and normalize all unsettled markets to fixed YES 1.80 / NO 1.80
+  // (preserve admin-edited YES/NO odds on all markets)
   try {
     const allPredsSnap = await getDocs(collection(db, 'predictions'));
     const toUpgrade = allPredsSnap.docs.filter(d => {
       const data = d.data();
       const rawMin = Number(data.minBet ?? 0);
       const rawMax = Number(data.maxBet ?? 0);
-      const needsLimitUpgrade = rawMin < MIN_BET_LIMIT || rawMax <= 10000 || rawMax > MAX_BET_LIMIT;
-      const needsFixedOddsUpgrade =
-        data.status !== 'settled' &&
-        (Number(data.yesOdds) !== DEFAULT_YES_ODDS || Number(data.noOdds) !== DEFAULT_NO_ODDS);
-      return needsLimitUpgrade || needsFixedOddsUpgrade;
+      return rawMin < MIN_BET_LIMIT || rawMax <= 10000 || rawMax > MAX_BET_LIMIT;
     });
     for (let i = 0; i < toUpgrade.length; i += 400) {
       const upgradeBatch = writeBatch(db);
       const chunk = toUpgrade.slice(i, i + 400);
       chunk.forEach(d => {
-        const data = d.data();
-        const needsFixedOddsUpgrade =
-          data.status !== 'settled' &&
-          (Number(data.yesOdds) !== DEFAULT_YES_ODDS || Number(data.noOdds) !== DEFAULT_NO_ODDS);
         upgradeBatch.update(d.ref, {
           minBet: MIN_BET_LIMIT,
           maxBet: MAX_BET_LIMIT,
-          ...(needsFixedOddsUpgrade
-            ? { yesOdds: DEFAULT_YES_ODDS, noOdds: DEFAULT_NO_ODDS }
-            : {}),
           updatedAt: serverTimestamp()
         });
       });
@@ -2750,13 +2744,15 @@ export async function fsCreatePrediction(
   const id = `pred_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
   const clampedMin = Math.max(MIN_BET_LIMIT, Math.min(MAX_BET_LIMIT - 1, Number(data.minBet) || MIN_BET_LIMIT));
   const clampedMax = Math.min(MAX_BET_LIMIT, Math.max(clampedMin + 1, Number(data.maxBet) || MAX_BET_LIMIT));
+  const clampedYesOdds = normalizeOdds(data.yesOdds, DEFAULT_YES_ODDS);
+  const clampedNoOdds = normalizeOdds(data.noOdds, DEFAULT_NO_ODDS);
   const payload: Record<string, unknown> = {
     id,
     title: data.title.trim().slice(0, 240),
     subtitle: data.subtitle.trim().slice(0, 200),
     category: data.category,
-    yesOdds: DEFAULT_YES_ODDS,
-    noOdds: DEFAULT_NO_ODDS,
+    yesOdds: clampedYesOdds,
+    noOdds: clampedNoOdds,
     minBet: clampedMin,
     maxBet: clampedMax,
     closingTime: data.closingTime,
@@ -2779,8 +2775,8 @@ export async function fsCreatePrediction(
       success: true,
       prediction: {
         ...data,
-        yesOdds: DEFAULT_YES_ODDS,
-        noOdds: DEFAULT_NO_ODDS,
+        yesOdds: clampedYesOdds,
+        noOdds: clampedNoOdds,
         minBet: clampedMin,
         maxBet: clampedMax,
         id,
@@ -2801,8 +2797,8 @@ export async function fsUpdatePrediction(id: string, data: Partial<Prediction>):
   if (typeof data.title === 'string') updates.title = data.title.trim().slice(0, 240);
   if (typeof data.subtitle === 'string') updates.subtitle = data.subtitle.trim().slice(0, 200);
   if (data.category) updates.category = data.category;
-  if (typeof data.yesOdds === 'number') updates.yesOdds = DEFAULT_YES_ODDS;
-  if (typeof data.noOdds === 'number') updates.noOdds = DEFAULT_NO_ODDS;
+  if (typeof data.yesOdds === 'number') updates.yesOdds = normalizeOdds(data.yesOdds, DEFAULT_YES_ODDS);
+  if (typeof data.noOdds === 'number') updates.noOdds = normalizeOdds(data.noOdds, DEFAULT_NO_ODDS);
   if (typeof data.minBet === 'number') {
     updates.minBet = Math.max(MIN_BET_LIMIT, Math.min(MAX_BET_LIMIT - 1, data.minBet));
   }

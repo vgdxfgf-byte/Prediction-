@@ -71,8 +71,8 @@ export interface Prediction {
   title: string;
   subtitle: string; // e.g. "India vs Australia - 2nd Test"
   category: PredictionCategory;
-  yesOdds: number; // fixed at 1.8 (pays 1.80x)
-  noOdds: number; // fixed at 1.8 (pays 1.80x)
+  yesOdds: number; // default 1.8 (pays 1.80x, editable by admin)
+  noOdds: number; // default 1.8 (pays 1.80x, editable by admin)
   minBet: number;
   maxBet: number;
   closingTime: string; // ISO string
