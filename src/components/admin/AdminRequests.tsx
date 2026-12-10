@@ -17,11 +17,13 @@ import {
   Upload,
   History,
   CheckCircle2,
-  Clock
+  Clock,
+  Ticket
 } from 'lucide-react';
 import { PaymentGatewayEditor } from './PaymentGatewayEditor';
+import { AdminRedeemCodes } from './AdminRedeemCodes';
 
-export type AdminRequestsSubTab = 'history' | 'deposits' | 'withdrawals' | 'gateway';
+export type AdminRequestsSubTab = 'history' | 'deposits' | 'withdrawals' | 'redeem_codes' | 'gateway';
 export type AdminRequestsStatusFilter = 'pending' | 'all' | 'approved' | 'rejected';
 
 interface AdminRequestsProps {
@@ -45,7 +47,9 @@ export const AdminRequests: React.FC<AdminRequestsProps> = ({
     paymentGateway,
     updateGlobalPaymentGateway,
     updateUserPaymentGateway,
-    getEffectivePaymentGateway
+    getEffectivePaymentGateway,
+    redeemCodes,
+    nowMs
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminRequestsSubTab>(initialTab || 'history');
@@ -104,6 +108,9 @@ export const AdminRequests: React.FC<AdminRequestsProps> = ({
   const completedWithdrawals = withdrawals.filter(w => w.status === 'approved');
   const completedWithdrawalsVolume = completedWithdrawals.reduce((sum, w) => sum + w.amount, 0);
   const withdrawalsWithProofCount = completedWithdrawals.filter(w => Boolean(w.proofImageUrl)).length;
+  const activeRedeemCodesCount = redeemCodes.filter(
+    c => c.active && c.usedCount < c.maxUses && (!c.expiresAt || new Date(c.expiresAt).getTime() > nowMs)
+  ).length;
 
   const matchesSearchAndUser = (
     userId: string,
@@ -435,6 +442,23 @@ export const AdminRequests: React.FC<AdminRequestsProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveTab('redeem_codes')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition cursor-pointer ${
+              activeTab === 'redeem_codes'
+                ? 'bg-teal-600 text-white shadow-md'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+            }`}
+          >
+            <Ticket className="w-4 h-4" />
+            <span>Redeem Codes</span>
+            {activeRedeemCodesCount > 0 && (
+              <span className="bg-teal-900/90 text-teal-100 text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                {activeRedeemCodesCount}
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={() => setActiveTab('gateway')}
             className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition cursor-pointer ${
               activeTab === 'gateway'
@@ -448,7 +472,7 @@ export const AdminRequests: React.FC<AdminRequestsProps> = ({
         </div>
 
         {/* Search, User Filter & Status Filters (for history/deposits/withdrawals) */}
-        {activeTab !== 'gateway' && (
+        {activeTab !== 'gateway' && activeTab !== 'redeem_codes' && (
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-full sm:w-56">
@@ -1077,6 +1101,9 @@ export const AdminRequests: React.FC<AdminRequestsProps> = ({
           </div>
         </div>
       )}
+
+      {/* TAB: REDEEM CODES MANAGER */}
+      {activeTab === 'redeem_codes' && <AdminRedeemCodes />}
 
       {/* TAB 3: OFFICIAL ADMIN PAYMENT GATEWAY MANAGEMENT */}
       {activeTab === 'gateway' && (

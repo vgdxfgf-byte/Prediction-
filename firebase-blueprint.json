@@ -25,6 +25,7 @@
         "ownerUid": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 500 },
         "lastLogin": { "type": "string", "maxLength": 64 },
+        "lastRedeemCodeId": { "type": "string", "maxLength": 32 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -324,6 +325,42 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "username", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Admin-issued coin redeem code that users can apply in Deposit to instantly credit coins to their wallet.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "coins": { "type": "number" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastRedeemedBy": { "type": "string", "maxLength": 64 },
+        "lastRedeemedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "coins", "maxUses", "usedCount", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RedeemCodeClaim": {
+      "title": "RedeemCodeClaim",
+      "description": "Per-user claim record under a redeem code ensuring single redemption per user and atomic coin credit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codeId": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "coins": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "codeId", "userId", "ownerUid", "username", "coins", "createdAt"]
     }
   },
   "firestore": {
@@ -390,6 +427,14 @@
     "/id_chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/IdChatMessage" },
       "description": "Real-time messages inside a new-ID request chat thread."
+    },
+    "/redeem_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "Admin-issued redeem codes keyed by normalized uppercase code string."
+    },
+    "/redeem_codes/{codeId}/claims/{claimUid}": {
+      "schema": { "$ref": "#/entities/RedeemCodeClaim" },
+      "description": "Per-user claim records keyed by Firebase Auth UID to enforce one claim per user."
     }
   }
 }

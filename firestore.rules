@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRedeemCodeId(codeId) {
+      return codeId is string && codeId.size() >= 6 && codeId.size() <= 32 && codeId.matches('^[A-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -93,7 +97,7 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasAll(['id', 'username', 'fullName', 'coins', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'username', 'fullName', 'coins', 'status', 'ownerUid', 'notes', 'lastLogin', 'customPaymentGateway', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'username', 'fullName', 'coins', 'status', 'ownerUid', 'notes', 'lastLogin', 'lastRedeemCodeId', 'customPaymentGateway', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
         data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
@@ -102,6 +106,7 @@ service cloud.firestore {
         isOptionalString(data, 'ownerUid', 128) &&
         isOptionalString(data, 'notes', 500) &&
         isOptionalString(data, 'lastLogin', 64) &&
+        isOptionalString(data, 'lastRedeemCodeId', 32) &&
         (!('customPaymentGateway' in data) || data.customPaymentGateway == null || data.customPaymentGateway is map) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -345,6 +350,37 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidRedeemCode(data) {
+      return data.keys().hasAll(['id', 'code', 'coins', 'maxUses', 'usedCount', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'coins', 'maxUses', 'usedCount', 'active', 'note', 'createdBy', 'expiresAt', 'lastRedeemedBy', 'lastRedeemedAt', 'createdAt', 'updatedAt']) &&
+        isValidRedeemCodeId(data.id) &&
+        isValidRedeemCodeId(data.code) &&
+        data.id == data.code &&
+        data.coins is number && data.coins > 0 && data.coins <= 10000000 &&
+        data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 10000 &&
+        data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+        data.active is bool &&
+        isOptionalString(data, 'note', 240) &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 64 &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        isOptionalString(data, 'lastRedeemedBy', 64) &&
+        (!('lastRedeemedAt' in data) || data.lastRedeemedAt == null || data.lastRedeemedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRedeemCodeClaim(data) {
+      return data.keys().hasAll(['id', 'codeId', 'userId', 'ownerUid', 'username', 'coins', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'codeId', 'userId', 'ownerUid', 'username', 'coins', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidRedeemCodeId(data.codeId) &&
+        isValidId(data.userId) &&
+        isValidId(data.ownerUid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 64 &&
+        data.coins is number && data.coins > 0 && data.coins <= 10000000 &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /test/connection {
@@ -396,7 +432,23 @@ service cloud.firestore {
           incoming().status == existing().status &&
           incoming().username == existing().username &&
           incoming().coins <= existing().coins &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'lastLogin', 'updatedAt']))
+          incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'lastLogin', 'updatedAt'])) ||
+        (isAuthenticatedAppUser() && existing().ownerUid == request.auth.uid &&
+          existing().status == 'active' &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().status == existing().status &&
+          incoming().username == existing().username &&
+          'lastRedeemCodeId' in incoming() &&
+          isValidRedeemCodeId(incoming().lastRedeemCodeId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'lastRedeemCodeId', 'updatedAt']) &&
+          !exists(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)/claims/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)/claims/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.active == true &&
+          get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.usedCount < get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.maxUses &&
+          (!('expiresAt' in get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data) ||
+            get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.expiresAt == null ||
+            get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.expiresAt > request.time) &&
+          incoming().coins == existing().coins + get(/databases/$(database)/documents/redeem_codes/$(incoming().lastRedeemCodeId)).data.coins)
       );
       allow delete: if isAdmin() && isValidId(userId);
 
@@ -540,6 +592,17 @@ service cloud.firestore {
         isAdmin() ||
         (isAuthenticatedAppUser() && incoming().ownerUid == request.auth.uid && incoming().type in ['bet_placed', 'withdrawal'] &&
           get(/databases/$(database)/documents/users/$(incoming().userId)).data.ownerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.status == 'active') ||
+        (isAuthenticatedAppUser() && incoming().ownerUid == request.auth.uid &&
+          incoming().type == 'deposit' &&
+          incoming().status == 'completed' &&
+          'referenceId' in incoming() &&
+          isValidRedeemCodeId(incoming().referenceId) &&
+          !exists(/databases/$(database)/documents/redeem_codes/$(incoming().referenceId)/claims/$(request.auth.uid)) &&
+          existsAfter(/databases/$(database)/documents/redeem_codes/$(incoming().referenceId)/claims/$(request.auth.uid)) &&
+          incoming().amount == get(/databases/$(database)/documents/redeem_codes/$(incoming().referenceId)).data.coins &&
+          incoming().balanceAfter == incoming().balanceBefore + incoming().amount &&
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.ownerUid == request.auth.uid &&
           get(/databases/$(database)/documents/users/$(incoming().userId)).data.status == 'active')
       );
       allow update: if isAdmin() && isValidId(txId) && isValidTransaction(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
@@ -652,6 +715,66 @@ service cloud.firestore {
             (chatId.size() >= 20 && incoming().senderRole == 'user')
           );
         allow update, delete: if isAdmin() && isValidId(chatId) && isValidId(msgId);
+      }
+    }
+
+    match /redeem_codes/{codeId} {
+      allow get: if isValidRedeemCodeId(codeId) && (isAdmin() || isAuthenticatedAppUser());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidRedeemCodeId(codeId) && isValidRedeemCode(incoming()) &&
+        incoming().id == codeId &&
+        incoming().code == codeId &&
+        incoming().usedCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidRedeemCodeId(codeId) && isValidRedeemCode(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isAuthenticatedAppUser() &&
+            existing().active == true &&
+            existing().usedCount < existing().maxUses &&
+            (!('expiresAt' in existing()) || existing().expiresAt == null || existing().expiresAt > request.time) &&
+            incoming().coins == existing().coins &&
+            incoming().maxUses == existing().maxUses &&
+            incoming().active == existing().active &&
+            incoming().createdBy == existing().createdBy &&
+            incoming().usedCount == existing().usedCount + 1 &&
+            incoming().lastRedeemedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'lastRedeemedBy', 'lastRedeemedAt', 'updatedAt']) &&
+            !exists(/databases/$(database)/documents/redeem_codes/$(codeId)/claims/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/redeem_codes/$(codeId)/claims/$(request.auth.uid)))
+        );
+      allow delete: if isAdmin() && isValidRedeemCodeId(codeId);
+
+      match /claims/{claimUid} {
+        allow get: if isValidRedeemCodeId(codeId) && isValidId(claimUid) && (
+          isAdmin() ||
+          (isAuthenticatedAppUser() && claimUid == request.auth.uid)
+        );
+        allow list: if isAdmin();
+        allow create: if isAuthenticatedAppUser() &&
+          isValidRedeemCodeId(codeId) &&
+          isValidId(claimUid) &&
+          claimUid == request.auth.uid &&
+          isValidRedeemCodeClaim(incoming()) &&
+          incoming().id == claimUid &&
+          incoming().codeId == codeId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/redeem_codes/$(codeId)) &&
+          get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.active == true &&
+          get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.usedCount < get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.maxUses &&
+          (!('expiresAt' in get(/databases/$(database)/documents/redeem_codes/$(codeId)).data) ||
+            get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.expiresAt == null ||
+            get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.expiresAt > request.time) &&
+          incoming().coins == get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.coins &&
+          getAfter(/databases/$(database)/documents/redeem_codes/$(codeId)).data.usedCount == get(/databases/$(database)/documents/redeem_codes/$(codeId)).data.usedCount + 1 &&
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.ownerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.status == 'active';
+        allow update, delete: if isAdmin() && isValidRedeemCodeId(codeId) && isValidId(claimUid);
       }
     }
   }

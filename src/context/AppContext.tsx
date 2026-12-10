@@ -37,6 +37,10 @@ import {
   fsAdminUpdateIdChatStatus,
   fsAdminDeleteIdChat,
   fsMarkIdChatRead,
+  fsCreateRedeemCode,
+  fsToggleRedeemCode,
+  fsDeleteRedeemCode,
+  fsRedeemCode,
   logoutFirebase,
   registerUserFreeWithPhoneAndPassword,
   seedInitialFirestoreIfNeeded,
@@ -83,7 +87,8 @@ import {
   AdminNotificationConfig,
   IncomingChatAlert,
   IdChatThread,
-  IdChatStatus
+  IdChatStatus,
+  RedeemCode
 } from '../types';
 
 const DEFAULT_PAYMENT_GATEWAY: PaymentGatewayConfig = {
@@ -245,6 +250,9 @@ interface AppContextType {
   ) => Promise<ActionResult>;
   uploadDepositProof: (depositId: string, proofImageUrl: string) => Promise<ActionResult>;
   requestWithdrawal: (amount: number, payoutMethod: string, payoutDetails: string) => Promise<ActionResult>;
+  redeemCode: (
+    code: string
+  ) => Promise<ActionResult & { coinsAdded?: number; newBalance?: number; code?: string }>;
 
   // Admin Actions - Users
   createUser: (data: {
@@ -316,6 +324,18 @@ interface AppContextType {
   updateIdChatStatus: (chatId: string, status: IdChatStatus) => Promise<ActionResult>;
   deleteIdChat: (chatId: string) => Promise<ActionResult>;
   markIdChatRead: (chatId: string, role: 'user' | 'admin') => Promise<void>;
+
+  // Admin Actions - Redeem Codes
+  redeemCodes: RedeemCode[];
+  createRedeemCode: (params: {
+    code: string;
+    coins: number;
+    maxUses?: number;
+    note?: string;
+    expiresAt?: string | null;
+  }) => Promise<ActionResult & { code?: string }>;
+  toggleRedeemCode: (codeId: string, active: boolean) => Promise<ActionResult>;
+  deleteRedeemCode: (codeId: string) => Promise<ActionResult>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -381,6 +401,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [coinLogs, setCoinLogs] = useState<CoinAdjustmentLog[]>([]);
   const [idChats, setIdChats] = useState<IdChatThread[]>([]);
+  const [redeemCodes, setRedeemCodes] = useState<RedeemCode[]>([]);
   const [paymentGateway, setPaymentGateway] = useState<PaymentGatewayConfig>(DEFAULT_PAYMENT_GATEWAY);
   const [whatsappSupport, setWhatsappSupport] = useState<WhatsAppSupportConfig>(DEFAULT_WHATSAPP_SUPPORT);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationConfig>(DEFAULT_ADMIN_NOTIFICATIONS);
@@ -416,6 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWithdrawals([]);
     setCoinLogs([]);
     setIdChats([]);
+    setRedeemCodes([]);
     setPortalDataError(null);
   }, []);
 
@@ -454,6 +476,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setWithdrawals([]);
         setCoinLogs([]);
         setIdChats([]);
+        setRedeemCodes([]);
         setPortalDataError(null);
       }
       setIsHydrating(false);
@@ -691,7 +714,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           },
           onPaymentGateway: cfg =>
-            setPaymentGateway(prev => (JSON.stringify(prev) === JSON.stringify(cfg) ? prev : cfg))
+            setPaymentGateway(prev => (JSON.stringify(prev) === JSON.stringify(cfg) ? prev : cfg)),
+          onRedeemCodes: codes => setRedeemCodes(codes)
         });
       } else {
         setPortalDataError(null);
@@ -1059,6 +1083,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const redeemCode = async (
+    code: string
+  ): Promise<ActionResult & { coinsAdded?: number; newBalance?: number; code?: string }> => {
+    if (!fbAuthUser || !currentUser) return { success: false, error: 'Please sign in first' };
+    try {
+      return await fsRedeemCode(fbAuthUser.uid, currentUser, code);
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to redeem code' };
+    }
+  };
+
   // --- Admin Actions ---
 
   const createUser = async (data: {
@@ -1356,6 +1391,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await fsMarkIdChatRead(chatId, role);
   };
 
+  const createRedeemCode = async (params: {
+    code: string;
+    coins: number;
+    maxUses?: number;
+    note?: string;
+    expiresAt?: string | null;
+  }): Promise<ActionResult & { code?: string }> => {
+    try {
+      return await fsCreateRedeemCode({
+        ...params,
+        adminUsername: adminUser?.username || 'admin'
+      });
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to create redeem code' };
+    }
+  };
+
+  const toggleRedeemCode = async (codeId: string, active: boolean): Promise<ActionResult> => {
+    try {
+      return await fsToggleRedeemCode(codeId, active);
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to update redeem code' };
+    }
+  };
+
+  const deleteRedeemCode = async (codeId: string): Promise<ActionResult> => {
+    try {
+      return await fsDeleteRedeemCode(codeId);
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Failed to delete redeem code' };
+    }
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1414,6 +1482,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         requestDeposit,
         uploadDepositProof,
         requestWithdrawal,
+        redeemCode,
 
         createUser,
         updateUser,
@@ -1446,7 +1515,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendAdminIdChatReply,
         updateIdChatStatus,
         deleteIdChat,
-        markIdChatRead
+        markIdChatRead,
+        redeemCodes,
+        createRedeemCode,
+        toggleRedeemCode,
+        deleteRedeemCode
       }}
     >
       {children}

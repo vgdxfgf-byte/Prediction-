@@ -25,7 +25,8 @@ import {
   ZoomIn,
   Download,
   X,
-  QrCode
+  QrCode,
+  Ticket
 } from 'lucide-react';
 
 interface WalletViewProps {
@@ -49,6 +50,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
     requestDeposit,
     uploadDepositProof,
     requestWithdrawal,
+    redeemCode,
     getEffectivePaymentGateway
   } = useApp();
 
@@ -76,6 +78,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
   }, [initialModal]);
 
   // Deposit Form State
+  const [depositModalMode, setDepositModalMode] = useState<'payment' | 'redeem'>('payment');
   const [depAmount, setDepAmount] = useState<number>(MIN_DEPOSIT_AMOUNT);
   const [depMethod, setDepMethod] = useState<string>('UPI Transfer / PhonePe');
   const [depRef, setDepRef] = useState<string>('');
@@ -85,6 +88,12 @@ export const WalletView: React.FC<WalletViewProps> = ({
   const [depSuccessMsg, setDepSuccessMsg] = useState<string>('');
   const [depError, setDepError] = useState<string>('');
   const depFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Redeem Code Form State
+  const [redeemInput, setRedeemInput] = useState<string>('');
+  const [redeemLoading, setRedeemLoading] = useState<boolean>(false);
+  const [redeemError, setRedeemError] = useState<string>('');
+  const [redeemResult, setRedeemResult] = useState<{ coinsAdded: number; newBalance: number; code: string } | null>(null);
 
   // Attach/update screenshot on existing pending deposit
   const [targetUploadDeposit, setTargetUploadDeposit] = useState<DepositRequest | null>(null);
@@ -216,6 +225,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
     }
   };
 
+  const handleRedeemSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRedeemError('');
+    setRedeemResult(null);
+
+    const cleaned = redeemInput.trim().toUpperCase();
+    if (!cleaned) {
+      setRedeemError('Please enter a redeem code from Admin.');
+      return;
+    }
+
+    setRedeemLoading(true);
+    const res = await redeemCode(cleaned);
+    setRedeemLoading(false);
+
+    if (res.success && typeof res.coinsAdded === 'number') {
+      setRedeemResult({
+        coinsAdded: res.coinsAdded,
+        newBalance: res.newBalance ?? currentUser.coins + res.coinsAdded,
+        code: res.code || cleaned
+      });
+      setRedeemInput('');
+    } else {
+      setRedeemError(res.error || 'Could not redeem code. Please check and try again.');
+    }
+  };
+
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setWdrError('');
@@ -272,16 +308,33 @@ export const WalletView: React.FC<WalletViewProps> = ({
           </div>
 
           {/* Quick Buttons */}
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
             <button
               onClick={() => {
+                setDepositModalMode('payment');
+                setRedeemError('');
+                setRedeemResult(null);
                 setShowDepositModal(true);
                 setShowWithdrawModal(false);
               }}
-              className="flex-1 md:flex-none px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition"
+              className="flex-1 md:flex-none px-4 sm:px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Deposit Coins
+            </button>
+
+            <button
+              onClick={() => {
+                setDepositModalMode('redeem');
+                setRedeemError('');
+                setRedeemResult(null);
+                setShowDepositModal(true);
+                setShowWithdrawModal(false);
+              }}
+              className="flex-1 md:flex-none px-4 sm:px-5 py-3 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/40 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Ticket className="w-4 h-4" />
+              Redeem Code
             </button>
 
             <button
@@ -290,7 +343,7 @@ export const WalletView: React.FC<WalletViewProps> = ({
                 setShowDepositModal(false);
               }}
               disabled={currentUser.coins <= 0}
-              className="flex-1 md:flex-none px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition"
+              className="w-full sm:w-auto md:flex-none px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <ArrowUpRight className="w-4 h-4 text-slate-400" />
               Withdraw Coins
@@ -943,21 +996,182 @@ export const WalletView: React.FC<WalletViewProps> = ({
           <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-pop-in">
             <div className="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
               <h3 className="font-bold text-base text-white flex items-center gap-2">
-                <Plus className="w-4 h-4 text-emerald-400" />
-                Deposit Coins
+                {depositModalMode === 'redeem' ? (
+                  <Ticket className="w-4 h-4 text-teal-400" />
+                ) : (
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                )}
+                {depositModalMode === 'redeem' ? 'Redeem Coin Code' : 'Deposit Coins'}
               </h3>
               <button
+                type="button"
                 onClick={() => {
                   setShowDepositModal(false);
+                  setRedeemError('');
+                  setRedeemResult(null);
                   onClearInitialModal?.();
                 }}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-white cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            {depSuccessMsg ? (
+            {/* Deposit Method Switcher: UPI/Bank vs Redeem Code */}
+            <div className="px-5 pt-4 pb-1 shrink-0">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepositModalMode('payment');
+                    setRedeemError('');
+                  }}
+                  className={`py-2 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    depositModalMode === 'payment'
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>UPI / Bank</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDepositModalMode('redeem');
+                    setDepError('');
+                  }}
+                  className={`py-2 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    depositModalMode === 'redeem'
+                      ? 'bg-teal-600 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Ticket className="w-3.5 h-3.5" />
+                  <span>Redeem Code</span>
+                </button>
+              </div>
+            </div>
+
+            {depositModalMode === 'redeem' ? (
+              redeemResult ? (
+                <div className="p-6 text-center space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="font-black text-white text-lg">
+                      +{redeemResult.coinsAdded.toLocaleString()} Coins Added!
+                    </h4>
+                    <p className="text-xs text-slate-400">
+                      Code <span className="font-mono font-bold text-emerald-300">{redeemResult.code}</span> has been redeemed.
+                    </p>
+                  </div>
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs">
+                    <span className="text-slate-400">Updated Wallet Balance</span>
+                    <span className="font-mono font-black text-emerald-400 text-sm">
+                      🪙 {redeemResult.newBalance.toLocaleString()} Coins
+                    </span>
+                  </div>
+                  <div className="flex gap-2 pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRedeemResult(null);
+                        setRedeemError('');
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer"
+                    >
+                      Redeem Another
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDepositModal(false);
+                        setRedeemResult(null);
+                        setActiveTab('transactions');
+                        onClearInitialModal?.();
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleRedeemSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
+                  <div className="bg-slate-950 p-3.5 rounded-xl border border-teal-500/25 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <Ticket className="w-3.5 h-3.5" />
+                        Instant Coin Voucher
+                      </span>
+                      <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded">
+                        Instant Credit
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Enter the redeem code given by Admin below. Coins are credited straight to your wallet immediately.
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
+                    <span className="text-slate-400">Current Wallet Balance:</span>
+                    <span className="font-mono font-bold text-emerald-400 text-sm">
+                      🪙 {currentUser.coins.toLocaleString()} Coins
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-slate-300 font-semibold block">
+                      Enter Redeem Code:
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={32}
+                      placeholder="e.g. APEX-8K4M-9P2Q"
+                      value={redeemInput}
+                      onChange={e => {
+                        setRedeemInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''));
+                        setRedeemError('');
+                      }}
+                      className="w-full bg-slate-950 border border-slate-700 focus:border-teal-500 rounded-xl px-4 py-3 text-base font-mono font-black tracking-widest text-emerald-300 placeholder:text-slate-600 placeholder:tracking-normal placeholder:font-normal uppercase outline-none"
+                    />
+                  </div>
+
+                  {redeemError && (
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>{redeemError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowDepositModal(false);
+                        setRedeemError('');
+                        onClearInitialModal?.();
+                      }}
+                      className="w-1/3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={redeemLoading || redeemInput.trim().length < 6}
+                      className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50 text-white font-bold uppercase tracking-wider shadow-lg shadow-emerald-950/40 cursor-pointer transition"
+                    >
+                      {redeemLoading ? 'Redeeming...' : 'Redeem & Add Coins'}
+                    </button>
+                  </div>
+                </form>
+              )
+            ) : depSuccessMsg ? (
               <div className="p-6 text-center space-y-3">
                 <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
                 <h4 className="font-bold text-white text-base">Request Submitted</h4>

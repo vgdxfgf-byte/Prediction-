@@ -58,6 +58,7 @@ export interface User {
   notes?: string;
   ownerUid?: string;
   customPaymentGateway?: PaymentGatewayConfig | null;
+  lastRedeemCodeId?: string;
 }
 
 export type PredictionCategory = 'Cricket' | 'Movies' | 'Football' | 'Basketball' | 'Tennis' | 'Esports' | 'Crypto & Finance';
@@ -335,5 +336,31 @@ export interface IdChatMessage {
   imageUrl?: string;
   issuedUsername?: string;
   issuedPassword?: string;
+  createdAt: string;
+}
+
+export interface RedeemCode {
+  id: string;
+  code: string;
+  coins: number;
+  maxUses: number;
+  usedCount: number;
+  active: boolean;
+  note?: string;
+  createdBy: string;
+  expiresAt?: string | null;
+  lastRedeemedBy?: string;
+  lastRedeemedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RedeemCodeClaim {
+  id: string;
+  codeId: string;
+  userId: string;
+  ownerUid: string;
+  username: string;
+  coins: number;
   createdAt: string;
 }

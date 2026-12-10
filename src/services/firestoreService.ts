@@ -9,7 +9,9 @@ import {
   onSnapshot,
   setDoc,
   updateDoc,
+  deleteDoc,
   writeBatch,
+  runTransaction,
   serverTimestamp,
   Timestamp,
   type Unsubscribe
@@ -50,7 +52,8 @@ import type {
   PredictionStatus,
   IdChatThread,
   IdChatMessage,
-  IdChatStatus
+  IdChatStatus,
+  RedeemCode
 } from '../types';
 import { isClosingTimePassed } from '../utils/marketTiming';
 
@@ -1788,6 +1791,7 @@ export function subscribeAdminPortalData(handlers: {
   onPaymentGateway: (cfg: PaymentGatewayConfig) => void;
   onIdChats?: (chats: IdChatThread[]) => void;
   onAdminNotifications?: (cfg: AdminNotificationConfig) => void;
+  onRedeemCodes?: (codes: RedeemCode[]) => void;
 }): Unsubscribe {
   const unsubs: Unsubscribe[] = [];
 
@@ -1933,6 +1937,22 @@ export function subscribeAdminPortalData(handlers: {
           }
         },
         error => handleFirestoreError(error, OperationType.GET, 'settings/adminNotifications')
+      )
+    );
+  }
+
+  if (handlers.onRedeemCodes) {
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'redeem_codes'),
+        snap => {
+          handlers.onRedeemCodes?.(
+            snap.docs
+              .map(d => mapRedeemCodeDoc(d.id, d.data()))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          );
+        },
+        error => handleFirestoreError(error, OperationType.LIST, 'redeem_codes')
       )
     );
   }
@@ -3871,4 +3891,302 @@ export async function fsAdminDeleteIdChat(
     handleFirestoreError(err, OperationType.UPDATE, `id_chats/${cleanChatId}`);
   }
 }
+
+// --- Redeem Codes ---
+
+const REDEEM_CODE_RE = /^[A-Z0-9_-]{6,32}$/;
+
+export function normalizeRedeemCode(raw: string): string {
+  return (raw || '').trim().toUpperCase().replace(/\s+/g, '');
+}
+
+export function generateRedeemCodeString(prefix = 'APEX'): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const part1 = Array.from(bytes.slice(0, 4), b => alphabet[b % alphabet.length]).join('');
+  const part2 = Array.from(bytes.slice(4, 8), b => alphabet[b % alphabet.length]).join('');
+  const cleanPrefix = normalizeRedeemCode(prefix).replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'APEX';
+  return `${cleanPrefix}-${part1}-${part2}`;
+}
+
+function mapRedeemCodeDoc(id: string, d: Record<string, unknown>): RedeemCode {
+  return {
+    id,
+    code: String(d.code || id),
+    coins: Number(d.coins || 0),
+    maxUses: Number(d.maxUses || 1),
+    usedCount: Number(d.usedCount || 0),
+    active: d.active !== false,
+    note: typeof d.note === 'string' && d.note ? d.note : undefined,
+    createdBy: String(d.createdBy || 'admin'),
+    expiresAt: d.expiresAt ? toIso(d.expiresAt) : null,
+    lastRedeemedBy: typeof d.lastRedeemedBy === 'string' && d.lastRedeemedBy ? d.lastRedeemedBy : undefined,
+    lastRedeemedAt: d.lastRedeemedAt ? toIso(d.lastRedeemedAt) : null,
+    createdAt: toIso(d.createdAt),
+    updatedAt: toIso(d.updatedAt)
+  };
+}
+
+class RedeemFlowError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RedeemFlowError';
+  }
+}
+
+export async function fsCreateRedeemCode(params: {
+  code: string;
+  coins: number;
+  maxUses?: number;
+  note?: string;
+  expiresAt?: string | null;
+  adminUsername: string;
+}): Promise<{ success: boolean; code?: string; error?: string }> {
+  const normalized = normalizeRedeemCode(params.code);
+  if (!REDEEM_CODE_RE.test(normalized)) {
+    return {
+      success: false,
+      error: 'Code must be 6–32 characters using only letters, numbers, hyphens (-), or underscores (_).'
+    };
+  }
+  const coins = Math.floor(Number(params.coins));
+  if (!Number.isFinite(coins) || coins <= 0 || coins > 10000000) {
+    return { success: false, error: 'Coin amount must be between 1 and 10,000,000.' };
+  }
+  const maxUses = Math.floor(Number(params.maxUses ?? 1));
+  if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 10000) {
+    return { success: false, error: 'Max uses must be between 1 and 10,000.' };
+  }
+
+  let expiresTs: Timestamp | null = null;
+  if (params.expiresAt) {
+    const parsed = new Date(params.expiresAt);
+    if (Number.isNaN(parsed.getTime())) {
+      return { success: false, error: 'Invalid expiry date.' };
+    }
+    if (parsed.getTime() <= Date.now()) {
+      return { success: false, error: 'Expiry date must be in the future.' };
+    }
+    expiresTs = Timestamp.fromDate(parsed);
+  }
+
+  const codeRef = doc(db, 'redeem_codes', normalized);
+  try {
+    const existingSnap = await getDoc(codeRef);
+    if (existingSnap.exists()) {
+      return { success: false, error: `Redeem code "${normalized}" already exists. Choose a different code.` };
+    }
+
+    const payload: Record<string, unknown> = {
+      id: normalized,
+      code: normalized,
+      coins,
+      maxUses,
+      usedCount: 0,
+      active: true,
+      createdBy: (params.adminUsername || 'admin').trim().slice(0, 64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    const cleanNote = (params.note || '').trim().slice(0, 240);
+    if (cleanNote) {
+      payload.note = cleanNote;
+    }
+    if (expiresTs) {
+      payload.expiresAt = expiresTs;
+    }
+
+    await setDoc(codeRef, payload);
+    return { success: true, code: normalized };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `redeem_codes/${normalized}`);
+  }
+}
+
+export async function fsToggleRedeemCode(
+  codeId: string,
+  active: boolean
+): Promise<{ success: boolean; error?: string }> {
+  const normalized = normalizeRedeemCode(codeId);
+  if (!REDEEM_CODE_RE.test(normalized)) {
+    return { success: false, error: 'Invalid redeem code ID' };
+  }
+  try {
+    await updateDoc(doc(db, 'redeem_codes', normalized), {
+      active: Boolean(active),
+      updatedAt: serverTimestamp()
+    });
+    return { success: true };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `redeem_codes/${normalized}`);
+  }
+}
+
+export async function fsDeleteRedeemCode(
+  codeId: string
+): Promise<{ success: boolean; error?: string }> {
+  const normalized = normalizeRedeemCode(codeId);
+  if (!REDEEM_CODE_RE.test(normalized)) {
+    return { success: false, error: 'Invalid redeem code ID' };
+  }
+  try {
+    const claimsSnap = await getDocs(collection(db, 'redeem_codes', normalized, 'claims'));
+    if (!claimsSnap.empty) {
+      const batch = writeBatch(db);
+      claimsSnap.docs.forEach(d => batch.delete(d.ref));
+      batch.delete(doc(db, 'redeem_codes', normalized));
+      await batch.commit();
+    } else {
+      await deleteDoc(doc(db, 'redeem_codes', normalized));
+    }
+    return { success: true };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `redeem_codes/${normalized}`);
+  }
+}
+
+export async function fsRedeemCode(
+  authUid: string,
+  user: User,
+  rawCode: string
+): Promise<{
+  success: boolean;
+  coinsAdded?: number;
+  newBalance?: number;
+  code?: string;
+  error?: string;
+}> {
+  const normalized = normalizeRedeemCode(rawCode);
+  if (!REDEEM_CODE_RE.test(normalized)) {
+    return {
+      success: false,
+      error: 'Invalid redeem code. Please check the code from Admin and try again.'
+    };
+  }
+
+  const codeRef = doc(db, 'redeem_codes', normalized);
+  const claimRef = doc(db, 'redeem_codes', normalized, 'claims', authUid);
+  const userRef = doc(db, 'users', user.id);
+
+  try {
+    const result = await runTransaction(db, async tx => {
+      const [codeSnap, claimSnap, userSnap] = await Promise.all([
+        tx.get(codeRef),
+        tx.get(claimRef),
+        tx.get(userRef)
+      ]);
+
+      if (!codeSnap.exists()) {
+        throw new RedeemFlowError('Redeem code not found. Please check the code and try again.');
+      }
+      if (claimSnap.exists()) {
+        throw new RedeemFlowError('You have already redeemed this code.');
+      }
+      if (!userSnap.exists()) {
+        throw new RedeemFlowError('User wallet not found.');
+      }
+
+      const codeData = codeSnap.data();
+      const userData = userSnap.data();
+
+      if (userData.status !== 'active') {
+        throw new RedeemFlowError('Your account is currently suspended.');
+      }
+      if (codeData.active !== true) {
+        throw new RedeemFlowError('This redeem code has been disabled.');
+      }
+      if (codeData.expiresAt) {
+        const expIso = toIso(codeData.expiresAt);
+        if (new Date(expIso).getTime() <= Date.now()) {
+          throw new RedeemFlowError('This redeem code has expired.');
+        }
+      }
+
+      const usedCount = Number(codeData.usedCount || 0);
+      const maxUses = Number(codeData.maxUses || 1);
+      if (usedCount >= maxUses) {
+        throw new RedeemFlowError('This redeem code has already been used.');
+      }
+
+      const coinsToAdd = Number(codeData.coins || 0);
+      if (!Number.isFinite(coinsToAdd) || coinsToAdd <= 0) {
+        throw new RedeemFlowError('Invalid redeem code value.');
+      }
+
+      const balanceBefore = Number(userData.coins || 0);
+      const balanceAfter = balanceBefore + coinsToAdd;
+      const txId = `tx_rdm_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const txRef = doc(db, 'transactions', txId);
+      const noteText = typeof codeData.note === 'string' && codeData.note.trim() ? ` — ${codeData.note.trim()}` : '';
+
+      tx.set(claimRef, {
+        id: authUid,
+        codeId: normalized,
+        userId: user.id,
+        ownerUid: authUid,
+        username: user.username.slice(0, 64),
+        coins: coinsToAdd,
+        createdAt: serverTimestamp()
+      });
+
+      tx.update(codeRef, {
+        usedCount: usedCount + 1,
+        lastRedeemedBy: user.username.slice(0, 64),
+        lastRedeemedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      tx.update(userRef, {
+        coins: balanceAfter,
+        lastRedeemCodeId: normalized,
+        updatedAt: serverTimestamp()
+      });
+
+      tx.set(txRef, {
+        id: txId,
+        userId: user.id,
+        ownerUid: authUid,
+        username: user.username.slice(0, 64),
+        type: 'deposit',
+        amount: coinsToAdd,
+        balanceBefore,
+        balanceAfter,
+        status: 'completed',
+        description: `Redeem code ${normalized} applied${noteText}`.slice(0, 300),
+        referenceId: normalized,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      return { coinsAdded: coinsToAdd, newBalance: balanceAfter };
+    });
+
+    return {
+      success: true,
+      coinsAdded: result.coinsAdded,
+      newBalance: result.newBalance,
+      code: normalized
+    };
+  } catch (err) {
+    if (err instanceof RedeemFlowError) {
+      return { success: false, error: err.message };
+    }
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      return {
+        success: false,
+        error: 'This redeem code is invalid, expired, or has already been redeemed.'
+      };
+    }
+    handleFirestoreError(err, OperationType.WRITE, `redeem_codes/${normalized}`);
+  }
+}
+
 
