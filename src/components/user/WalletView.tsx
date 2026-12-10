@@ -1286,8 +1286,8 @@ export const WalletView: React.FC<WalletViewProps> = ({
                     }}
                     className="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-base font-bold font-mono text-white outline-none"
                   />
-                  <div className="flex gap-2 pt-1">
-                    {[1000, 2500, 5000, 10000].map(v => (
+                  <div className="flex gap-1.5 pt-1">
+                    {[500, 1000, 2500, 5000, 10000].map(v => (
                       <button
                         key={v}
                         type="button"

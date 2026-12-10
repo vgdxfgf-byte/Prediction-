@@ -223,7 +223,7 @@ export const MIN_BET_LIMIT = 500;
 export const MAX_BET_LIMIT = 100000;
 export const DEFAULT_YES_ODDS = 1.8;
 export const DEFAULT_NO_ODDS = 1.8;
-export const MIN_DEPOSIT_AMOUNT = 1000;
+export const MIN_DEPOSIT_AMOUNT = 500;
 
 export function normalizeBetLimits(minVal: unknown, maxVal: unknown): { minBet: number; maxBet: number } {
   const rawMin = Number(minVal ?? MIN_BET_LIMIT);
